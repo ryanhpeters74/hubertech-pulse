@@ -333,3 +333,26 @@ public class RobotsRulesTests
         Assert.False(RobotsRules.DisallowAll.IsAllowed(new Uri("https://a.example.com/x")));
     }
 }
+
+public class RecipeStarterSourceTests
+{
+    [Fact]
+    public async Task Built_in_feeds_are_added_once_each_without_network_and_a_deleted_one_stays_deleted()
+    {
+        var handler = new FakeFeedHandler();
+        await using var factory = RecipeTestHost.Create(handler, new Dictionary<string, string?> { ["DeepRecipes:SeedBuiltInSources"] = "true" });
+
+        (await factory.CreateClient().GetAsync("/health")).EnsureSuccessStatusCode();
+        var seeds = await factory.WithDbAsync(db => db.RecipeSeeds.AsNoTracking().ToListAsync());
+        Assert.Equal(RecipeStarterSources.All.Select(s => s.Url).Order(), seeds.Select(s => s.Url).Order());
+        Assert.All(seeds, s => Assert.Equal(Hubertech.Pulse.Api.Infrastructure.Discovery.DiscoveryChannel.Seed, s.DiscoveredVia));
+        Assert.Equal(RecipeStarterSources.All.Select(s => s.Kind).Order(), seeds.Select(s => s.Kind).Order());
+        Assert.Empty(handler.Requests);
+
+        await factory.WithDbAsync(db => db.RecipeSeeds.Where(s => s.Url == RecipeStarterSources.All[0].Url).ExecuteDeleteAsync());
+        await factory.Services.EnsureRecipeSeedSourcesAsync();
+        await factory.Services.EnsureRecipeSeedSourcesAsync();
+
+        Assert.Equal(RecipeStarterSources.All.Count - 1, await factory.WithDbAsync(db => db.RecipeSeeds.CountAsync()));
+    }
+}

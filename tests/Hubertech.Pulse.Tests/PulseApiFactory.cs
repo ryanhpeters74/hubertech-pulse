@@ -45,6 +45,7 @@ public class PulseApiFactory : WebApplicationFactory<Program>
         builder.UseSetting("AutodeskPulse:GitHub:Enabled", "false");
         builder.UseSetting("AutodeskPulse:BlogrollDiscovery:Enabled", "false");
         // DeepRecipes: no web discovery, link graph or scheduled re-crawl unless a test opts in.
+        builder.UseSetting("DeepRecipes:SeedBuiltInSources", "false");
         builder.UseSetting("DeepRecipes:AutoDiscoverOnStartup", "false");
         builder.UseSetting("DeepRecipes:LinkGraph:Enabled", "false");
         builder.UseSetting("RfBench:AutoDiscoverOnStartup", "false");

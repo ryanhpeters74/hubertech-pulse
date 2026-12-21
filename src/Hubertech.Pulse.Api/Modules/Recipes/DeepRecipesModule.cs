@@ -1,3 +1,4 @@
+using Hubertech.Pulse.Api.Infrastructure.Discovery;
 using Hubertech.Pulse.Api.Infrastructure.Security;
 using Hubertech.Pulse.Api.Modules.Autodesk;
 using Hubertech.Pulse.Api.Persistence;
@@ -49,21 +50,53 @@ public static class DeepRecipesModule
     }
 
     /// <summary>
-    /// Adds seeds listed in <c>DeepRecipes:SeedSources</c> (empty by default) that are not stored yet. Only syntax is
-    /// checked here, so startup makes no network request; the crawler's handler still blocks private addresses.
+    /// Adds the built-in starter feeds (<see cref="RecipeStarterSources"/>, when <c>SeedBuiltInSources</c> is on) and the
+    /// seeds listed in <c>DeepRecipes:SeedSources</c> (empty by default) that are not stored yet. A built-in feed is
+    /// added only once, so one the user deleted is not re-added. Only syntax is checked here, so startup makes no
+    /// network request; the crawler's handler still blocks private addresses.
     /// (Sources stored before <see cref="RecipeSeed.DomainHost"/> existed get it at the start of the next discovery run.)
     /// </summary>
     public static async Task EnsureRecipeSeedSourcesAsync(this IServiceProvider services, CancellationToken ct = default)
     {
         await using var scope = services.CreateAsyncScope();
         var options = scope.ServiceProvider.GetRequiredService<IOptions<DeepRecipesOptions>>().Value;
+        var db = scope.ServiceProvider.GetRequiredService<PulseDbContext>();
+        var logger = scope.ServiceProvider.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(DeepRecipesModule));
+
+        if (options.SeedBuiltInSources)
+        {
+            var now = scope.ServiceProvider.GetRequiredService<TimeProvider>().GetUtcNow();
+            foreach (var starter in RecipeStarterSources.All)
+            {
+                var url = SafeUrlValidator.ValidateSyntax(starter.Url).Uri!.AbsoluteUri;
+                var marker = RecipeStarterSources.SeededMarker(url);
+                if (await AutodeskSettings.GetAsync(db, marker, ct) is not null)
+                {
+                    continue;
+                }
+                if (!await db.RecipeSeeds.AnyAsync(s => s.Url == url, ct))
+                {
+                    db.RecipeSeeds.Add(new RecipeSeed
+                    {
+                        Id = Guid.CreateVersion7(),
+                        Name = starter.Name,
+                        Url = url,
+                        Kind = starter.Kind,
+                        DiscoveredVia = DiscoveryChannel.Seed,
+                        DomainHost = RecipeSourceHealth.DomainOf(url),
+                    });
+                    await db.SaveChangesAsync(ct);
+                    logger.LogInformation("Added built-in recipe source {Name}", starter.Name);
+                }
+                await AutodeskSettings.SetAsync(db, marker, now.ToString("O", System.Globalization.CultureInfo.InvariantCulture), now, ct);
+            }
+        }
+
         if (options.SeedSources.Count == 0)
         {
             return;
         }
 
-        var db = scope.ServiceProvider.GetRequiredService<PulseDbContext>();
-        var logger = scope.ServiceProvider.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(DeepRecipesModule));
         foreach (var source in options.SeedSources)
         {
             var validation = SafeUrlValidator.ValidateSyntax(source.Url);
@@ -92,4 +125,22 @@ public static class DeepRecipesModule
         }
         await db.SaveChangesAsync(ct);
     }
+}
+
+/// <summary>
+/// Built-in recipe sources added once each on startup (<c>DeepRecipes:SeedBuiltInSources</c>), so recipes appear on a first
+/// run even when Marginalia's shared key is rate limited. Each was checked to serve its feed, allow crawling in
+/// robots.txt and score above the anti-SEO quarantine floor (few scripts, no trackers). They follow the normal health rules like any other source.
+/// </summary>
+public static class RecipeStarterSources
+{
+    public static readonly IReadOnlyList<(string Name, string Url, string Kind)> All =
+    [
+        ("Public Domain Recipes", "https://publicdomainrecipes.com/index.xml", RecipeSeedKinds.RssAtom),
+        ("based.cooking", "https://based.cooking/sitemap.xml", RecipeSeedKinds.Sitemap),
+        ("Zero Waste Chef", "https://zerowastechef.com/feed/", RecipeSeedKinds.RssAtom),
+    ];
+
+    /// <summary>A built-in feed that was already added once (so deleting it sticks).</summary>
+    public static string SeededMarker(string url) => $"recipes.builtin-seeded:{url}";
 }

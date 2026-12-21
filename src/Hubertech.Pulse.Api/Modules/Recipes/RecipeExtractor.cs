@@ -531,18 +531,25 @@ public static partial class RecipeExtractor
 
     // ------------------------------------------------------------------ URLs and domains
 
+    /// <summary>
+    /// The page's same-site <c>rel=canonical</c>, else the page URL. A canonical that names the bare home page from a
+    /// deeper page is a site template mistake (every page would collapse into one recipe), so it is ignored too.
+    /// </summary>
     private static string CanonicalUrl(IDocument document, Uri pageUri)
     {
         var href = document.QuerySelector("link[rel~='canonical' i][href]")?.GetAttribute("href");
         if (href is not null
             && Uri.TryCreate(pageUri, href.Trim(), out var canonical)
             && (canonical.Scheme == Uri.UriSchemeHttp || canonical.Scheme == Uri.UriSchemeHttps)
-            && string.Equals(RegistrableDomain(canonical.IdnHost), RegistrableDomain(pageUri.IdnHost), StringComparison.OrdinalIgnoreCase))
+            && string.Equals(RegistrableDomain(canonical.IdnHost), RegistrableDomain(pageUri.IdnHost), StringComparison.OrdinalIgnoreCase)
+            && !(IsHomePage(canonical) && !IsHomePage(pageUri)))
         {
             return WithoutFragment(canonical);
         }
         return WithoutFragment(pageUri);
     }
+
+    private static bool IsHomePage(Uri uri) => uri.AbsolutePath is "/" or "";
 
     public static string WithoutFragment(Uri uri) => new UriBuilder(uri) { Fragment = string.Empty }.Uri.AbsoluteUri;
 

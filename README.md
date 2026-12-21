@@ -46,7 +46,7 @@ The launcher:
 
 Without `-Rebuild`, an existing build is reused. Pass `-Rebuild` after changing code.
 
-**First run needs no setup.** The database is created at `%LOCALAPPDATA%\Hubertech.Pulse\hubertech_pulse.db` and migrated automatically. Each module then fills itself in the background, without a click: Autodesk Pulse syncs its built-in feeds and runs Stack Overflow and GitHub discovery, Deep Recipes searches Marginalia, and RF Bench loads the sdr-list.xyz receiver registry and starts probing it. `GET /api/system/activity` and the Overview page show progress. Set `AutoDiscovery__Enabled=false` for a session with no outbound requests.
+**First run needs no setup.** The database is created at `%LOCALAPPDATA%\Hubertech.Pulse\hubertech_pulse.db` and migrated automatically. Each module then fills itself in the background, without a click: Autodesk Pulse syncs its built-in feeds and runs Stack Overflow and GitHub discovery, Deep Recipes crawls its 3 built-in sources and searches Marginalia, and RF Bench loads the sdr-list.xyz receiver registry and starts probing it. `GET /api/system/activity` and the Overview page show progress. Set `AutoDiscovery__Enabled=false` for a session with no outbound requests.
 
 ### Optional: higher discovery quotas
 
@@ -159,12 +159,14 @@ A hands-off recipe aggregator. It finds clean recipe pages on small, independent
 5. **Freshness:** Active and Stale feed and sitemap sources older than `CrawlIntervalHours` are checked first. A 301/308 heals the stored URL; a 404/410 looks for the relocated feed on the site's home page. Then they are re-crawled. Failures back off (15 min to 7 days).
 6. **Health:** every source's recipe count and average score are recomputed, then global scores (domain obscurity `1/log2(n+2)`). This also happens after **Stop discovery**. A source is quarantined when its average falls below the admission bar minus 10, or its pages average 3 or more tracker hits. Its unsaved recipes are hidden until you reinstate it. **Pinned** sources are never quarantined or retired automatically.
 
-> **Marginalia API key.** The default key, `public`, is a shared, rate-limited pool that often answers **HTTP 503**. Pulse retries after 500 ms and 1 s (3 attempts). After that it shows one banner, skips the search and still refreshes your sources. For reliable discovery, request a free non-commercial key from **contact@marginalia-search.com** and set it in the environment, never in a file:
+> **Marginalia API key.** The default key, `public`, is a shared, rate-limited pool that often answers **HTTP 429** ("QPM Limit Exceeded") or 503. Pulse retries after 500 ms and 1 s (3 attempts). After that it shows one banner, skips the search and still refreshes your sources. For reliable discovery, request a free non-commercial key from **contact@marginalia-search.com** and set it in the environment, never in a file:
 >
 > ```powershell
 > $env:DeepRecipes__Discovery__ApiKey = "your-key"
 > ```
 
+- **Starter sources:** on first start, 3 built-in sources are added once each (`RecipeStarterSources`): Public Domain Recipes, based.cooking (sitemap) and Zero Waste Chef. They were picked because they score above the anti-SEO quarantine floor, so recipes appear even when Marginalia's shared key is rate limited. Big ad-heavy recipe blogs score 3–17 and are quarantined, so they make poor defaults. A starter you delete is not re-added. `DeepRecipes:SeedBuiltInSources: false` turns this off.
+- **Canonical URLs:** a page's same-site `rel=canonical` is used to de-duplicate, except one that points every page at the bare home page (a template mistake that would merge all recipes into one).
 - **Your own sources too:** add an RSS/Atom feed, XML sitemap or single page in **Sources & Health**, import OPML, or list them in `DeepRecipes:SeedSources`. They start Active and follow the same health rules.
 - **Polite and safe:** robots.txt is honored (cached 24 h per origin). Requests to the same host are spaced at least 2 s apart, with at most 4 in flight overall. Each page has a 15 s timeout and a 2 MB cap. Every request goes through `SafeUrlValidator`'s connect-time filter, which also covers redirects and DNS rebinding.
 - **Durable:** each recipe is saved in its own short write with a preliminary score, so **Stop crawl** or closing the console keeps everything already fetched. When a crawl finishes or you stop it, all scores are recomputed against current per-site counts. If the process was killed instead, **Recalculate scores** (`POST /api/recipes/recalculate-scores`) does the same.
@@ -269,6 +271,7 @@ Any server-side fetch of a user-supplied URL must go through `SafeUrlValidator`.
 | `AutodeskPulse:Versions` | `2023`–`2027` | Version tags recognised in posts. |
 | `AutodeskPulse:ProductKeywords` | Revit, AutoCAD, Civil 3D, APS | Product → keywords, matched as whole words. |
 | `AutodeskPulse:TopicKeywords` | API terms | Topic tags such as `FilteredElementCollector` or `Transaction`. |
+| `DeepRecipes:SeedBuiltInSources` | `true` | Add the 3 built-in starter sources once each. |
 | `DeepRecipes:SeedSources` | `[]` | Seeds (`Name`, `Url`, `Kind`, `MaxPagesPerCrawl`) added on startup if missing. Each URL must pass `SafeUrlValidator`. |
 | `DeepRecipes:CrawlIntervalHours` | `6` | Active feed/sitemap sources older than this are re-checked (with URL healing) and re-crawled while the app is open. `0` = only on **Crawl now**. |
 | `DeepRecipes:AutoDiscoverOnStartup`, `DiscoveryIntervalHours` | `true`, `6` | Run web discovery automatically (on launch when due, then on this interval). Needs `AutoDiscovery:Enabled`. |

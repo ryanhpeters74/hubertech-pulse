@@ -49,7 +49,7 @@ public sealed class MarginaliaDiscoveryOptions
     public string BaseUrl { get; set; } = DefaultBaseUrl;
 
     /// <summary>
-    /// <c>public</c> shares one rate-limited pool that answers HTTP 503 when busy. A free non-commercial key can be
+    /// <c>public</c> shares one rate-limited pool that answers HTTP 429 (or 503) when busy. A free non-commercial key can be
     /// requested from contact@marginalia-search.com; set it with <c>DeepRecipes__Discovery__ApiKey</c>.
     /// </summary>
     public string ApiKey { get; set; } = PublicKey;
@@ -94,6 +94,9 @@ public sealed class DeepRecipesOptions
 
     public MarginaliaDiscoveryOptions Discovery { get; set; } = new();
     public LinkGraphOptions LinkGraph { get; set; } = new();
+
+    /// <summary>Add <see cref="RecipeStarterSources"/> once each on startup, so a first run has recipes without a Marginalia key.</summary>
+    public bool SeedBuiltInSources { get; set; } = true;
 
     public List<RecipeSeedSourceOptions> SeedSources { get; set; } = [];
 

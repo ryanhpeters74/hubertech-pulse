@@ -43,7 +43,7 @@ public enum RecipeRunMode
 /// <c>DiscoveryIntervalHours</c>, or on request):
 /// <list type="number">
 /// <item>Probes Candidate sources queued by the link graph last time (feed autodiscovery, else the page itself).</item>
-/// <item>Asks Marginalia for the next rotating query (<see cref="MarginaliaDiscoveryService"/>). HTTP 503 is reported
+/// <item>Asks Marginalia for the next rotating query (<see cref="MarginaliaDiscoveryService"/>). HTTP 429 or 503 is reported
 /// and the run carries on.</item>
 /// <item>Admits result pages that pass <see cref="SafeUrlValidator"/>, robots.txt and extraction, and score at least
 /// <c>MinAntiSeoScoreToAdmit</c>; each recipe is saved on its own, and its site becomes a source.</item>
@@ -368,7 +368,7 @@ public sealed class RecipeDiscoveryOrchestrator(
         var parts = new List<string>();
         if (r.Query is not null)
         {
-            parts.Add(r.RateLimited ? "Marginalia was rate limited (HTTP 503)" : $"{r.RecipesAdmitted} new {(r.RecipesAdmitted == 1 ? "recipe" : "recipes")} from “{r.Query}”");
+            parts.Add(r.RateLimited ? "Marginalia was rate limited" : $"{r.RecipesAdmitted} new {(r.RecipesAdmitted == 1 ? "recipe" : "recipes")} from “{r.Query}”");
         }
         if (r.SourcesAdded > 0) parts.Add($"{r.SourcesAdded} new {(r.SourcesAdded == 1 ? "site" : "sites")}");
         if (r.LinkCandidates > 0) parts.Add($"{r.LinkCandidates} queued from links");

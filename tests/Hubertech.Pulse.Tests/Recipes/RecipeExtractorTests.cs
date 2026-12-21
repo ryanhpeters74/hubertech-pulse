@@ -166,6 +166,16 @@ public class RecipeExtractorTests
     }
 
     [Fact]
+    public void Ignores_a_canonical_link_that_sends_every_page_to_the_home_page()
+    {
+        var result = RecipeExtractor.Extract("""<link rel="canonical" href="https://www.quiet-kitchen.example.com/">""", Page);
+
+        Assert.Equal(Page.AbsoluteUri, result.CanonicalUrl);
+        Assert.Equal("https://www.quiet-kitchen.example.com/", RecipeExtractor.Extract(
+            """<link rel="canonical" href="https://www.quiet-kitchen.example.com/">""", new Uri("https://www.quiet-kitchen.example.com/?ref=x")).CanonicalUrl);
+    }
+
+    [Fact]
     public void Ignores_a_canonical_link_that_points_to_another_site()
     {
         var result = RecipeExtractor.Extract("""<link rel="canonical" href="https://aggregator.example.net/stolen">""", Page);

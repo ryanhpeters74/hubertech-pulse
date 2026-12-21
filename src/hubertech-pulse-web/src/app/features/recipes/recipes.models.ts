@@ -246,7 +246,7 @@ export const VIA_LABELS: Record<string, string> = {
 
 export function describeDiscovery(r: DiscoveryRunResult): string {
   const parts: string[] = [];
-  if (r.rateLimited) parts.push('Marginalia was busy (HTTP 503), so no new pages were searched');
+  if (r.rateLimited) parts.push('Marginalia was busy (rate limited), so no new pages were searched');
   else if (r.query) parts.push(`${r.recipesAdmitted} new ${r.recipesAdmitted === 1 ? 'recipe' : 'recipes'} for “${r.query}”`);
   if (r.sourcesAdded) parts.push(`${r.sourcesAdded} new ${r.sourcesAdded === 1 ? 'site' : 'sites'}`);
   if (r.linkCandidates) parts.push(`${r.linkCandidates} queued from links`);

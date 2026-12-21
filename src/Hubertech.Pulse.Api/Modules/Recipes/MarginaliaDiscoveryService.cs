@@ -18,7 +18,7 @@ public sealed record MarginaliaSearchOutcome(
 /// Client for the Marginalia Search API (<c>GET {BaseUrl}/search</c>), an independent search engine that favours
 /// small, non-commercial sites. Requests go through <see cref="ResilientHttpFetcher"/> (SSRF checks, size and time
 /// limits); the <c>API-Key</c> header is sent to the API host only.
-/// <para>HTTP 503 means the key's rate-limit pool is exhausted (common with the shared <c>public</c> key): the
+/// <para>HTTP 429 or 503 means the key's rate-limit pool is exhausted (common with the shared <c>public</c> key): the
 /// request is retried after 500 ms and 1 s (3 attempts in all), then reported as <see cref="MarginaliaSearchOutcome.RateLimited"/>.</para>
 /// </summary>
 public sealed class MarginaliaDiscoveryService(
@@ -42,15 +42,18 @@ public sealed class MarginaliaDiscoveryService(
     private readonly MarginaliaDiscoveryOptions _options = options.Value.Discovery;
     private DateTimeOffset? _rateLimitedUtc;
 
-    /// <summary>When the last search ended rate limited (HTTP 503 after every retry); cleared by a successful search.</summary>
+    /// <summary>When the last search ended rate limited (HTTP 429 or 503 after every retry); cleared by a successful search.</summary>
     public DateTimeOffset? RateLimitedSinceUtc => _rateLimitedUtc;
 
     public bool UsesPublicKey => _options.UsesPublicKey;
 
     public string RateLimitMessage => UsesPublicKey
-        ? "Marginalia's shared public API key is busy (HTTP 503), so web discovery found nothing new this time. "
+        ? "Marginalia's shared public API key is busy (rate limited), so web discovery found nothing new this time. "
           + "Set DeepRecipes__Discovery__ApiKey to your own key: it is free for non-commercial use from contact@marginalia-search.com."
-        : "Marginalia is rate limiting this API key (HTTP 503). Discovery will try again on its next run.";
+        : "Marginalia is rate limiting this API key. Discovery will try again on its next run.";
+
+    /// <summary>Marginalia answers HTTP 429 ("QPM Limit Exceeded") or, historically, 503 when a key's pool is spent.</summary>
+    public static bool IsRateLimitStatus(int? status) => status is 429 or 503;
 
     public string BuildUrl(string query, int page, int? count = null) =>
         $"{_options.BaseUrl}/search?query={Uri.EscapeDataString(query)}"
@@ -80,15 +83,15 @@ public sealed class MarginaliaDiscoveryService(
                 await throttle.DelayAsync(RetryDelays[attempt - 2], ct);
             }
             result = await fetcher.FetchAsync(request, ct);
-            if (result.StatusCode != 503)
+            if (!IsRateLimitStatus(result.StatusCode))
             {
                 break;
             }
             if (attempt == MaxAttempts)
             {
                 _rateLimitedUtc = timeProvider.GetUtcNow();
-                logger.LogWarning("Marginalia returned HTTP 503 {Attempts} times for \"{Query}\"; discovery continues without it", MaxAttempts, query);
-                return new MarginaliaSearchOutcome(query, page, [], false, true, 503, RateLimitMessage, attempt);
+                logger.LogWarning("Marginalia returned HTTP {Status} {Attempts} times for \"{Query}\"; discovery continues without it", result.StatusCode, MaxAttempts, query);
+                return new MarginaliaSearchOutcome(query, page, [], false, true, result.StatusCode, RateLimitMessage, attempt);
             }
         }
 

@@ -180,18 +180,20 @@ public class MarginaliaClientTests
         Assert.Equal((1, 250, 100), (high.Discovery.DefaultCount, high.Discovery.TimeoutMs, high.Discovery.MaxPerDomain));
     }
 
-    [Fact]
-    public async Task Http_503_backs_off_500ms_then_1s_and_reports_rate_limiting_after_three_attempts()
+    [Theory]
+    [InlineData(HttpStatusCode.TooManyRequests)]
+    [InlineData(HttpStatusCode.ServiceUnavailable)]
+    public async Task A_rate_limit_status_backs_off_500ms_then_1s_and_reports_rate_limiting_after_three_attempts(HttpStatusCode status)
     {
         var url = RecipeDiscoveryHost.SearchUrl("soup recipe", 1);
-        var handler = new FakeFeedHandler().RespondStatus(url, HttpStatusCode.ServiceUnavailable);
+        var handler = new FakeFeedHandler().RespondStatus(url, status);
         var (factory, throttle) = RecipeDiscoveryHost.Create(handler, extra: new Dictionary<string, string?> { ["DeepRecipes:Discovery:ApiKey"] = "public" });
         await using var _f = factory;
         var marginalia = factory.Services.GetRequiredService<MarginaliaDiscoveryService>();
 
         var outcome = await marginalia.SearchAsync("soup recipe", 1, null, CancellationToken.None);
 
-        Assert.Equal((false, true, 503, 3), (outcome.Succeeded, outcome.RateLimited, outcome.StatusCode, outcome.Attempts));
+        Assert.Equal((false, true, (int)status, 3), (outcome.Succeeded, outcome.RateLimited, outcome.StatusCode, outcome.Attempts));
         Assert.Equal(3, handler.RequestedUrls.Count(u => u == url));
         Assert.Equal([TimeSpan.FromMilliseconds(500), TimeSpan.FromSeconds(1)], throttle.Delays);
         Assert.NotNull(marginalia.RateLimitedSinceUtc);
