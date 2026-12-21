@@ -85,8 +85,25 @@ app.Use(async (context, next) =>
     await next();
 });
 
+// index.html must be revalidated on every load, or a browser keeps showing the previous build after -Rebuild.
+// The hashed bundles it points to never change, so they may be cached for a long time.
+var spaFiles = new StaticFileOptions
+{
+    OnPrepareResponse = ctx =>
+    {
+        var name = ctx.File.Name;
+        if (name.EndsWith(".html", StringComparison.OrdinalIgnoreCase))
+        {
+            ctx.Context.Response.Headers.CacheControl = "no-cache";
+        }
+        else if (System.Text.RegularExpressions.Regex.IsMatch(name, @"-[A-Za-z0-9_]{8,}\.(js|mjs|css)$"))
+        {
+            ctx.Context.Response.Headers.CacheControl = "public, max-age=31536000, immutable";
+        }
+    },
+};
 app.UseDefaultFiles();
-app.UseStaticFiles();
+app.UseStaticFiles(spaFiles);
 app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(30) });
 app.UseRouting();
 app.UseCors(CorsPolicy);
@@ -108,7 +125,7 @@ app.MapRfStreamEndpoints();
 
 // SPA fallback for client-side routes (/autodesk, /recipes, ...); only active when the Angular
 // build has been published into wwwroot.
-app.MapFallbackToFile("index.html");
+app.MapFallbackToFile("index.html", spaFiles);
 
 app.Run();
 

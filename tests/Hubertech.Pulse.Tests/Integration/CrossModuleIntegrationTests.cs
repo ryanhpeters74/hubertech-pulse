@@ -333,6 +333,7 @@ public sealed class CrossModuleIntegrationTests : IDisposable
     }
 
     [Theory]
+    [InlineData("/")]
     [InlineData("/autodesk")]
     [InlineData("/recipes")]
     [InlineData("/recipes/0196f1a2-0000-7000-8000-000000000000")]
@@ -347,6 +348,24 @@ public sealed class CrossModuleIntegrationTests : IDisposable
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal("text/html", response.Content.Headers.ContentType?.MediaType);
         Assert.Contains("Pulse test shell", await response.Content.ReadAsStringAsync());
+        // Revalidated on every load, so a rebuilt app is picked up without a hard refresh.
+        Assert.True(response.Headers.CacheControl?.NoCache);
+    }
+
+    [Fact]
+    public async Task Hashed_bundles_are_cached_as_immutable_and_other_files_are_left_alone()
+    {
+        var webRoot = _temp.CreateWebRoot("<!doctype html><title>Pulse test shell</title>");
+        File.WriteAllText(Path.Combine(webRoot, "main-EHS7BQOH.js"), "export {};");
+        File.WriteAllText(Path.Combine(webRoot, "3rdpartylicenses.txt"), "MIT");
+        await using var factory = Host(settings: new Dictionary<string, string?> { [WebHostDefaults.WebRootKey] = webRoot });
+        var client = factory.CreateClient();
+
+        var bundle = await client.GetAsync("/main-EHS7BQOH.js");
+        var licences = await client.GetAsync("/3rdpartylicenses.txt");
+
+        Assert.Equal("public, max-age=31536000, immutable", bundle.Headers.CacheControl?.ToString());
+        Assert.Null(licences.Headers.CacheControl);
     }
 
     [Fact]
