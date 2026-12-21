@@ -1,0 +1,134 @@
+<section class="card sv" aria-labelledby="sv-heading">
+  <div class="sv__head">
+    <h2 id="sv-heading">Spectrum View</h2>
+    @switch (stream.source()) {
+      @case ('live') { <span class="badge badge--ok sv__source-badge" data-testid="source-badge"><span class="status-dot" aria-hidden="true"></span>Live RF</span> }
+      @case ('demo') { <span class="badge badge--warning sv__source-badge" data-testid="source-badge"><span class="status-dot" aria-hidden="true"></span>Simulated Demo Signal</span> }
+    }
+  </div>
+
+  @if (stream.unreachable()) {
+    <div class="banner" role="alert">
+      <p class="banner__title">Live tuning is unreachable</p>
+      <p>{{ stream.detail() }}</p>
+      <p><button type="button" class="btn btn--small" (click)="stream.startDemo()">Use Simulated Demo Signal</button></p>
+    </div>
+  }
+
+  <!-- Source -->
+  <div class="sv__source">
+    @if (stream.receiver(); as r) {
+      <dl class="sv__facts">
+        <div><dt>Station</dt><dd>{{ r.name }}</dd></div>
+        <div><dt>Grid</dt><dd class="mono">{{ r.gridLocator ?? '—' }}</dd></div>
+        <div><dt>Coverage</dt><dd class="num">{{ coverage() }}</dd></div>
+        <div><dt>Software</dt><dd>{{ r.software }}</dd></div>
+        <div><dt>Latency</dt><dd class="num">{{ r.latencyMs != null ? r.latencyMs + ' ms' : '—' }}</dd></div>
+      </dl>
+    } @else if (stream.source() === 'demo') {
+      <p class="muted">A generated 40 m band for trying the controls offline. Nothing here is real RF and no receiver is contacted.</p>
+    } @else {
+      <p class="muted">Choose <strong>Tune Live</strong> on an UberSDR receiver in Live Receivers, or try the controls offline.</p>
+    }
+    @if (stream.source() !== 'demo') {
+      <button type="button" class="btn btn--small" (click)="stream.startDemo()">Simulated Demo Signal</button>
+    }
+  </div>
+
+  <!-- Status: only the state and mode are announced; the readouts change every second and are not. -->
+  <div class="sv__status">
+    <p class="sv__state" aria-live="polite" aria-atomic="true" data-testid="stream-state">
+      <span class="badge" [class]="'badge badge--' + tone()"><span class="status-dot" aria-hidden="true"></span>{{ labels[stream.state()] }}</span>
+      @if (stream.active()) { <span class="sv__mode">{{ stream.mode().toUpperCase() }} · {{ freqLabel() }}</span> }
+      @if (stream.detail() && !stream.unreachable()) { <span class="sv__detail">{{ stream.detail() }}</span> }
+    </p>
+    <dl class="sv__readouts">
+      <div><dt>FPS</dt><dd class="num">{{ stream.fps() }}</dd></div>
+      <div><dt>FFT bins</dt><dd class="num">{{ stream.binCount() }}</dd></div>
+      <div><dt>kB/s</dt><dd class="num">{{ stream.source() === 'live' ? stream.kBps() : '—' }}</dd></div>
+    </dl>
+  </div>
+
+  <!-- Scope -->
+  <div class="sv__scope">
+    <canvas #scope class="sv__canvas" tabindex="0" role="slider" aria-label="Tuning frequency. Arrow keys step, Page Up and Page Down step ten times."
+      [attr.aria-valuenow]="stream.freqHz()" [attr.aria-valuetext]="freqLabel()" [attr.aria-disabled]="!stream.active()"
+      (keydown)="onScopeKey($event)" (pointerdown)="onPointerDown($event)" (pointermove)="onPointerMove($event)"
+      (pointerup)="onPointerUp($event)" (pointercancel)="onPointerUp($event)"></canvas>
+    @if (axis(); as a) {
+      <div class="sv__axis num" aria-hidden="true"><span>{{ a.left }}</span><span>{{ a.center }} MHz</span><span>{{ a.right }}</span></div>
+    }
+  </div>
+
+  <!-- Tuning -->
+  <div class="sv__controls">
+    <form class="sv__freq" (submit)="tuneFromField($event)">
+      <div class="field">
+        <label for="sv-freq">Frequency</label>
+        <div class="sv__inline">
+          <input id="sv-freq" class="num" inputmode="decimal" autocomplete="off" [value]="freqText()" (input)="freqText.set($any($event.target).value)"
+            [attr.aria-invalid]="freqError() ? true : null" [attr.aria-describedby]="freqError() ? 'sv-freq-error' : null" [disabled]="!stream.active()" />
+          <select aria-label="Frequency unit" [value]="freqUnit()" (change)="freqUnit.set($any($event.target).value)">
+            <option value="kHz">kHz</option>
+            <option value="MHz">MHz</option>
+          </select>
+          <button type="submit" class="btn btn--small" [disabled]="!stream.active()">Tune</button>
+        </div>
+        @if (freqError()) { <p id="sv-freq-error" class="field-error">{{ freqError() }}</p> }
+      </div>
+    </form>
+
+    <div class="field">
+      <span class="field-label" id="sv-step-label">Step</span>
+      <div class="sv__inline" role="group" aria-labelledby="sv-step-label">
+        <button type="button" class="btn btn--small" (click)="stepBy(-1)" [disabled]="!stream.active()">−<span class="visually-hidden"> {{ stepLabel(step()) }}</span></button>
+        <select aria-label="Step size" [value]="step()" (change)="step.set(+$any($event.target).value)">
+          @for (s of steps; track s) { <option [value]="s">{{ stepLabel(s) }}</option> }
+        </select>
+        <button type="button" class="btn btn--small" (click)="stepBy(1)" [disabled]="!stream.active()">+<span class="visually-hidden"> {{ stepLabel(step()) }}</span></button>
+      </div>
+    </div>
+
+    <fieldset class="sv__modes" [disabled]="!stream.active()">
+      <legend>Mode</legend>
+      <div class="chip-row">
+        @for (m of stream.modes(); track m) {
+          <button type="button" class="chip" [attr.aria-pressed]="stream.mode() === m" (click)="stream.setMode(m)">{{ m.toUpperCase() }}</button>
+        }
+      </div>
+    </fieldset>
+
+    <form class="sv__bw" (submit)="applyBandwidth($event)">
+      <fieldset [disabled]="!stream.active()">
+        <legend>Passband (Hz)</legend>
+        <div class="sv__inline">
+          <label class="visually-hidden" for="sv-low">Low edge in hertz</label>
+          <input id="sv-low" class="num" inputmode="numeric" [value]="lowText()" (input)="lowText.set($any($event.target).value)" />
+          <span aria-hidden="true">to</span>
+          <label class="visually-hidden" for="sv-high">High edge in hertz</label>
+          <input id="sv-high" class="num" inputmode="numeric" [value]="highText()" (input)="highText.set($any($event.target).value)" />
+          <button type="submit" class="btn btn--small">Apply</button>
+        </div>
+      </fieldset>
+    </form>
+  </div>
+
+  <!-- Audio and session -->
+  <div class="sv__audio">
+    <button type="button" class="btn" [class.btn--primary]="!stream.audioOn()" [attr.aria-pressed]="stream.audioOn()"
+      [disabled]="stream.source() !== 'live' || stream.state() !== 'connected'" (click)="toggleAudio()" data-testid="audio-toggle">
+      {{ stream.audioOn() ? 'Mute' : 'Play Audio' }}
+    </button>
+    <label class="sv__volume">
+      <span>Volume</span>
+      <input type="range" min="0" max="100" [value]="stream.volume() * 100" (input)="volumeInput($event)" />
+    </label>
+    @if (stream.audioNote(); as note) { <p class="sv__note muted" data-testid="audio-note">{{ note }}</p> }
+    <label class="sv__keep">
+      <input type="checkbox" [checked]="stream.keepListening()" (change)="stream.keepListening.set($any($event.target).checked)" />
+      Keep listening when I switch tabs
+    </label>
+    <button type="button" class="btn btn--danger" [disabled]="!stream.active()" (click)="stream.stop()" data-testid="stop">Stop</button>
+  </div>
+  <p class="hint muted">Live tuning holds one listener slot on a volunteer receiver. It is released as soon as you stop, switch receiver, leave RF Bench or close the tab. Nothing is recorded.</p>
+</section>

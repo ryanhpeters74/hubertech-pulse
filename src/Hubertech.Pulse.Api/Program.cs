@@ -87,6 +87,7 @@ app.Use(async (context, next) =>
 
 app.UseDefaultFiles();
 app.UseStaticFiles();
+app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(30) });
 app.UseRouting();
 app.UseCors(CorsPolicy);
 app.UseRateLimiter();
@@ -103,6 +104,7 @@ app.MapAutodeskPulseEndpoints();
 app.MapDeepRecipesEndpoints();
 app.MapRfBenchEndpoints();
 app.MapRfReceiverEndpoints();
+app.MapRfStreamEndpoints();
 
 // SPA fallback for client-side routes (/autodesk, /recipes, ...); only active when the Angular
 // build has been published into wwwroot.

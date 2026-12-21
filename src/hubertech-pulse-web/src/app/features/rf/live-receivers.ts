@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, ElementRef, Injector, OnInit, afterNextRender, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, Injector, OnInit, afterNextRender, computed, inject, output, signal } from '@angular/core';
 import { AnnouncerService } from '../../core/announcer.service';
 import { errorMessage } from '../../core/api-errors';
 import { ReceiverMap } from './receiver-map';
@@ -35,6 +35,8 @@ const COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
   host: { '(keydown.escape)': 'closeDetail()' },
 })
 export class LiveReceivers implements OnInit {
+  /** Emitted by Tune Live; the RF Bench page opens Spectrum View and connects. */
+  readonly tuneLive = output<LiveReceiver>();
   protected readonly store = inject(ReceiverStore);
   private readonly rf = inject(RfStore);
   private readonly api = inject(RfApiService);
@@ -144,6 +146,11 @@ export class LiveReceivers implements OnInit {
   }
 
   // ---------------------------------------------------------------- Actions
+
+  /** Only online UberSDR receivers the API marked as relayable get Tune Live; Open Receiver stays on every card. */
+  protected canTuneLive(r: LiveReceiver): boolean {
+    return !!r.liveTuning && r.isOnline && /ubersdr/i.test(r.software);
+  }
 
   protected saveBookmark(r: LiveReceiver): void {
     if (this.saving()) return;

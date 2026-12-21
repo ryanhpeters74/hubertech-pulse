@@ -164,6 +164,21 @@ export interface LiveReceiver {
   distanceKm: number | null;
   bearingDeg: number | null;
   deepLinkUrl: string;
+  /** The API can relay this receiver live (an online UberSDR node, streaming enabled). Confirmed again via capabilities. */
+  liveTuning?: boolean;
+}
+
+/** GET /api/rf/stream/capabilities */
+export interface StreamCapabilities {
+  receiverId: string;
+  name: string;
+  software: string;
+  supported: boolean;
+  adapterKey: string | null;
+  modes: string[];
+  reason: string | null;
+  maxSessions: number;
+  activeSessions: number;
 }
 
 export interface LiveReceiverList {

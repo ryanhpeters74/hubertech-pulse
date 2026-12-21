@@ -37,7 +37,8 @@ public sealed record LiveReceiverDto(
     DateTimeOffset LastSeenUtc,
     double? DistanceKm,
     double? BearingDeg,
-    string DeepLinkUrl);
+    string DeepLinkUrl,
+    bool LiveTuning = false);
 
 public sealed record LiveReceiverListDto(int Total, int Matched, string? FromGrid, IReadOnlyList<LiveReceiverDto> Items);
 
@@ -89,7 +90,9 @@ public static class RfReceiverEndpoints
     // ---------------------------------------------------------------- List
 
     private static async Task<Results<Ok<LiveReceiverListDto>, ValidationProblem>> GetReceivers(
-        [AsParameters] ReceiverQueryParameters query, PulseDbContext db, IOptions<RfBenchOptions> options, CancellationToken ct)
+        [AsParameters] ReceiverQueryParameters query, PulseDbContext db, IOptions<RfBenchOptions> options,
+        Hubertech.Pulse.Api.Infrastructure.Rf.Streaming.ReceiverStreamAdapterRegistry adapters,
+        IOptions<Hubertech.Pulse.Api.Infrastructure.Rf.Streaming.ReceiverStreamingOptions> streaming, CancellationToken ct)
     {
         var errors = new Dictionary<string, string[]>();
         var sort = (query.Sort ?? "latency").Trim().ToLowerInvariant();
@@ -130,7 +133,10 @@ public static class RfReceiverEndpoints
         }
 
         var home = MaidenheadConverter.Decode(fromGrid);
-        var items = matches.Select(n => ToDto(n, home, query.FreqHz, mode));
+        var items = matches.Select(n => ToDto(n, home, query.FreqHz, mode) with
+        {
+            LiveTuning = streaming.Value.Enabled && adapters.Find(n) is not null,
+        });
         items = sort switch
         {
             "uptime" => items.OrderByDescending(d => d.UptimePercent ?? -1).ThenBy(d => d.LatencyMs ?? int.MaxValue),

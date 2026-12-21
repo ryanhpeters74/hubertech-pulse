@@ -15,16 +15,21 @@ import {
   RfConfig,
   RfLog,
   RfLogPage,
+  StreamCapabilities,
   V3Check,
 } from './rf.models';
 
 const BASE = '/api/rf';
 export const LOGS_PAGE_SIZE = 25;
 
-/** Every call stays on the local API; receiver pages are opened by the browser only, never proxied. */
+/** Every call stays on the local API. Receiver pages open in the browser; only the loopback live-tuning relay streams. */
 @Injectable({ providedIn: 'root' })
 export class RfApiService {
   private readonly http = inject(HttpClient);
+
+  streamCapabilities(receiverId: string): Observable<StreamCapabilities> {
+    return this.http.get<StreamCapabilities>(`${BASE}/stream/capabilities`, { params: { receiverId } });
+  }
 
   config(): Observable<RfConfig> {
     return this.http.get<RfConfig>(`${BASE}/config`);

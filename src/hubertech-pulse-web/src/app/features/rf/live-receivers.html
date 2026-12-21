@@ -126,6 +126,9 @@
           </dl>
           <div class="rx__actions">
             <a class="btn btn--primary btn--small" [href]="r.deepLinkUrl" target="_blank" rel="noopener noreferrer">Open Receiver<span class="visually-hidden"> {{ r.name }} (opens in a new tab)</span></a>
+            @if (canTuneLive(r)) {
+              <button type="button" class="btn btn--small" (click)="tuneLive.emit(r)" data-testid="tune-live">Tune Live<span class="visually-hidden"> {{ r.name }} in Spectrum View</span></button>
+            }
             <button type="button" class="btn btn--small" (click)="saveBookmark(r)" [disabled]="saving() === r.id">Save Bookmark<span class="visually-hidden"> for {{ r.name }}</span></button>
           </div>
         </li>

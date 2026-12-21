@@ -4,14 +4,18 @@ import { ActivatedRoute } from '@angular/router';
 import { BandTable } from './band-table';
 import { BookmarksPanel } from './bookmarks-panel';
 import { LiveReceivers } from './live-receivers';
+import { LiveStreamService } from './live-stream';
 import { Logbook } from './logbook';
 import { QthPanel } from './qth-panel';
 import { RfMap } from './rf-map';
 import { RfStore } from './rf-store';
+import { LiveReceiver } from './rf.models';
+import { SpectrumView } from './spectrum-view';
 import { V3CheckPanel } from './v3-check-panel';
 
-export type RfTab = 'live' | 'bench';
-const TABS: RfTab[] = ['live', 'bench'];
+export type RfTab = 'live' | 'spectrum' | 'bench';
+const TABS: RfTab[] = ['live', 'spectrum', 'bench'];
+const TAB_LABELS: Record<RfTab, string> = { live: 'Live Receivers', spectrum: 'Spectrum View', bench: 'V3 Bench & Logs' };
 
 /**
  * RF Bench. "Live Receivers" (default) explores public web receivers; "V3 Bench & Logs" holds the offline RTL-SDR Blog V3
@@ -19,25 +23,28 @@ const TABS: RfTab[] = ['live', 'bench'];
  */
 @Component({
   selector: 'app-rf-page',
-  imports: [LiveReceivers, V3CheckPanel, QthPanel, RfMap, BandTable, Logbook, BookmarksPanel],
-  providers: [RfStore],
+  imports: [LiveReceivers, SpectrumView, V3CheckPanel, QthPanel, RfMap, BandTable, Logbook, BookmarksPanel],
+  providers: [RfStore, LiveStreamService],
   template: `
     <header class="page-head">
       <h1>RF Bench</h1>
-      <p class="muted">Find a public web receiver that is up, has a free slot and covers your band, then open it pre-tuned. The V3 bench tools and your logbook are on the second tab.</p>
+      <p class="muted">Find a public web receiver that is up, has a free slot and covers your band, then open it pre-tuned. Online UberSDR receivers can also be tuned live in Spectrum View. The V3 bench tools and your logbook are on the last tab.</p>
     </header>
 
     <div class="tabs" role="tablist" aria-label="RF Bench views">
       @for (t of tabs; track t) {
         <button type="button" role="tab" class="tab" [id]="'rf-tab-' + t" [attr.aria-controls]="'rf-panel-' + t"
           [attr.aria-selected]="tab() === t" [tabIndex]="tab() === t ? 0 : -1" (click)="select(t)" (keydown)="onTabKey($event)">
-          {{ t === 'live' ? 'Live Receivers' : 'V3 Bench & Logs' }}
+          {{ tabLabels[t] }}
         </button>
       }
     </div>
 
     <div id="rf-panel-live" role="tabpanel" aria-labelledby="rf-tab-live" tabindex="0" [hidden]="tab() !== 'live'">
-      @if (opened().has('live')) { <app-live-receivers /> }
+      @if (opened().has('live')) { <app-live-receivers (tuneLive)="tuneLive($event)" /> }
+    </div>
+    <div id="rf-panel-spectrum" role="tabpanel" aria-labelledby="rf-tab-spectrum" tabindex="0" [hidden]="tab() !== 'spectrum'">
+      @if (opened().has('spectrum')) { <app-spectrum-view /> }
     </div>
     <div id="rf-panel-bench" role="tabpanel" aria-labelledby="rf-tab-bench" tabindex="0" [hidden]="tab() !== 'bench'">
       @if (opened().has('bench')) {
@@ -74,7 +81,9 @@ const TABS: RfTab[] = ['live', 'bench'];
 export class RfPage implements OnInit {
   private readonly store = inject(RfStore);
   private readonly injector = inject(Injector);
+  private readonly stream = inject(LiveStreamService);
   protected readonly tabs = TABS;
+  protected readonly tabLabels = TAB_LABELS;
   protected readonly tab = signal<RfTab>('live');
   protected readonly opened = signal<ReadonlySet<RfTab>>(new Set(['live']));
 
@@ -96,8 +105,15 @@ export class RfPage implements OnInit {
   }
 
   protected select(tab: RfTab): void {
+    // Leaving Spectrum View frees the receiver slot unless the listener asked to keep it.
+    if (this.tab() === 'spectrum' && tab !== 'spectrum' && this.stream.active() && !this.stream.keepListening()) this.stream.stop();
     this.tab.set(tab);
     if (!this.opened().has(tab)) this.opened.update((s) => new Set([...s, tab]));
+  }
+
+  protected tuneLive(receiver: LiveReceiver): void {
+    this.select('spectrum');
+    void this.stream.connect(receiver);
   }
 
   /** WAI-ARIA tabs: arrows, Home and End move between tabs and activate them. */

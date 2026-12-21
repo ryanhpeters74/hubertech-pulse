@@ -1,4 +1,5 @@
 using System.Globalization;
+using Hubertech.Pulse.Api.Infrastructure.Rf.Streaming;
 using Hubertech.Pulse.Api.Infrastructure.Security;
 using Hubertech.Pulse.Api.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -8,7 +9,8 @@ namespace Hubertech.Pulse.Api.Modules.Rf;
 /// <summary>
 /// RfBench: the live receiver explorer (registry sync and reachability probes, see <see cref="RfReceiverDiscoveryService"/>)
 /// plus the offline V3 bench tools. Probes go through the SSRF-guarded <c>rf-probe</c> client; bookmark and receiver
-/// URLs are only ever opened by the user's browser, and no audio or I/Q stream is ever fetched or proxied.
+/// URLs are only ever opened by the user's browser. The one exception is the loopback-only live tuning relay
+/// (<see cref="RfStreamEndpoints"/>), which streams spectrum and audio from a supported receiver row on request and stores nothing.
 /// </summary>
 public static class RfBenchModule
 {
@@ -25,6 +27,13 @@ public static class RfBenchModule
         services.AddSingleton<ReceiverProber>();
         services.AddSingleton<RfReceiverDiscoveryService>();
         services.AddHostedService(sp => sp.GetRequiredService<RfReceiverDiscoveryService>());
+        // Live tuning relay (loopback only, one volunteer slot per session; see RfStreamEndpoints).
+        services.AddOptions<ReceiverStreamingOptions>().Bind(configuration.GetSection(ReceiverStreamingOptions.SectionName))
+            .PostConfigure(o => o.Normalize());
+        services.AddSingleton<ReceiverStreamGate>();
+        services.AddSingleton<ReceiverStreamTransport>();
+        services.AddSingleton<IReceiverStreamAdapter, UberSdrStreamAdapter>();
+        services.AddSingleton<ReceiverStreamAdapterRegistry>();
         services.AddScoped<IDashboardModuleSummaryProvider, RfBenchDashboardProvider>();
         services.AddScoped<ISearchProvider, RfBenchSearchProvider>();
         return services;

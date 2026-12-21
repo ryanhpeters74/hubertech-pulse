@@ -1,3 +1,4 @@
+import { Provider } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, TestRequest, provideHttpClientTesting } from '@angular/common/http/testing';
@@ -6,7 +7,8 @@ import { decodeGrid, formatMHz, greatCircle, isGrid, normalizeGrid, routePath, t
 import { RfPage } from './rf-page';
 import { MAPLIBRE_LOADER, MapLibreModule, ReceiverMap } from './receiver-map';
 import { HOME_GRID_KEY } from './rf-store';
-import { GridResult, LiveReceiver, LiveReceiverList, LiveReceiverStats, RfBand, RfConfig, RfLog, RfLogPage, V3Check } from './rf.models';
+import { AUDIO_CONTEXT_FACTORY, AUDIO_TAG, SPECTRUM_TAG, WEB_SOCKET_FACTORY, parseAudio, parseSpectrum, serializeControl } from './live-stream';
+import { GridResult, LiveReceiver, LiveReceiverList, LiveReceiverStats, RfBand, RfConfig, RfLog, RfLogPage, StreamCapabilities, V3Check } from './rf.models';
 
 const config: RfConfig = {
   defaultHomeGrid: 'FN31pr',
@@ -157,9 +159,9 @@ describe('RfPage', () => {
   };
 
   /** The default view: the Live Receivers tab with its list and telemetry loaded. */
-  const setupLive = async (list: LiveReceiverList = receivers, telemetry: LiveReceiverStats = stats) => {
+  const setupLive = async (list: LiveReceiverList = receivers, telemetry: LiveReceiverStats = stats, extra: Provider[] = []) => {
     TestBed.configureTestingModule({
-      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
+      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([]), ...extra],
     });
     http = TestBed.inject(HttpTestingController);
     const fixture = TestBed.createComponent(RfPage);
@@ -185,9 +187,9 @@ describe('RfPage', () => {
     const el: HTMLElement = fixture.nativeElement;
 
     const tabs = [...el.querySelectorAll('[role="tab"]')] as HTMLButtonElement[];
-    expect(tabs.map((t) => t.textContent!.trim())).toEqual(['Live Receivers', 'V3 Bench & Logs']);
-    expect(tabs.map((t) => t.getAttribute('aria-selected'))).toEqual(['true', 'false']);
-    expect(tabs.map((t) => t.tabIndex)).toEqual([0, -1]);
+    expect(tabs.map((t) => t.textContent!.trim())).toEqual(['Live Receivers', 'Spectrum View', 'V3 Bench & Logs']);
+    expect(tabs.map((t) => t.getAttribute('aria-selected'))).toEqual(['true', 'false', 'false']);
+    expect(tabs.map((t) => t.tabIndex)).toEqual([0, -1, -1]);
     expect((el.querySelector('#rf-panel-bench') as HTMLElement).hidden).toBe(true);
     expect(el.querySelector('#qth-home')).toBeNull(); // the bench is only built when opened
 
@@ -489,6 +491,251 @@ describe('RfPage', () => {
     expect(link.target).toBe('_blank');
     expect(link.rel).toBe('noopener noreferrer');
   });
+  // ---------------------------------------------------------------- live tuning
+
+  const uber = (over: Partial<LiveReceiver>) => rx({
+    id: 'u1', name: 'K1RA UberSDR', software: 'UberSDR', liveTuning: true, url: 'http://ubersdr.k1ra.example/', deepLinkUrl: 'http://ubersdr.k1ra.example/',
+    rangeStartHz: 10_000, rangeEndHz: 30_000_000, ...over,
+  });
+  const liveList: LiveReceiverList = {
+    total: 5, matched: 5, fromGrid: 'FN31pr',
+    items: [
+      uber({}),
+      uber({ id: 'u2', name: 'UberSDR not relayable', liveTuning: false }),
+      uber({ id: 'u3', name: 'UberSDR offline', isOnline: false }),
+      rx({ id: 'k1', name: 'Kiwi marked relayable', software: 'KiwiSDR', liveTuning: true }),
+      rx({ id: 'o1', name: 'Plain OpenWebRX' }),
+    ],
+  };
+  const caps = (over: Partial<StreamCapabilities> = {}): StreamCapabilities => ({
+    receiverId: 'u1', name: 'K1RA UberSDR', software: 'UberSDR', supported: true, adapterKey: 'ubersdr',
+    modes: ['usb', 'lsb', 'am', 'sam', 'cwu', 'cwl', 'nfm', 'fm'], reason: null, maxSessions: 1, activeSessions: 0, ...over,
+  });
+
+  class FakeSocket {
+    static OPEN = 1;
+    readyState = 0;
+    binaryType = 'blob';
+    sent: string[] = [];
+    closed: { code?: number } | null = null;
+    onmessage: ((e: { data: unknown }) => void) | null = null;
+    onclose: ((e: unknown) => void) | null = null;
+    constructor(readonly url: string) {}
+    send(data: string) { this.sent.push(data); }
+    close(code?: number) { this.closed = { code }; this.readyState = 3; }
+    accept() { this.readyState = 1; }
+    receive(data: unknown) { this.onmessage?.({ data }); }
+    json(message: object) { this.receive(JSON.stringify(message)); }
+    drop() { this.readyState = 3; this.onclose?.({}); }
+    sentJson() { return this.sent.map((s) => JSON.parse(s)); }
+  }
+
+  class FakeAudioContext {
+    state = 'suspended';
+    currentTime = 0;
+    destination = {};
+    closed = false;
+    createGain() { return { gain: { value: 1 }, connect: () => undefined }; }
+    createBuffer(channels: number, frames: number, rate: number) {
+      const data = Array.from({ length: channels }, () => new Float32Array(frames));
+      return { duration: frames / rate, getChannelData: (c: number) => data[c] };
+    }
+    createBufferSource() { return { buffer: null, connect: () => undefined, start: () => undefined }; }
+    async resume() { this.state = 'running'; }
+    async close() { this.state = 'closed'; this.closed = true; }
+  }
+
+  const setupStreaming = async () => {
+    const sockets: FakeSocket[] = [];
+    const contexts: FakeAudioContext[] = [];
+    const fixture = await setupLive(liveList, stats, [
+      { provide: WEB_SOCKET_FACTORY, useValue: (url: string) => { const s = new FakeSocket(url); sockets.push(s); return s as unknown as WebSocket; } },
+      { provide: AUDIO_CONTEXT_FACTORY, useValue: () => { const c = new FakeAudioContext(); contexts.push(c); return c as unknown as AudioContext; } },
+    ]);
+    const el: HTMLElement = fixture.nativeElement;
+    const render = async () => { fixture.detectChanges(); await fixture.whenStable(); fixture.detectChanges(); };
+    const tuneLive = async () => {
+      (el.querySelector('#rx-u1 [data-testid="tune-live"]') as HTMLButtonElement).click();
+      await render();
+      http.expectOne((r) => r.url === '/api/rf/stream/capabilities' && r.params.get('receiverId') === 'u1').flush(caps());
+      await wait(0);
+      await render();
+      const socket = sockets[sockets.length - 1];
+      socket.accept();
+      socket.json({ type: 'open', receiverId: 'u1', name: 'K1RA UberSDR', software: 'UberSDR', adapterKey: 'ubersdr', modes: caps().modes });
+      socket.json({ type: 'status', state: 'connected', detail: null, rxBytesPerSec: 20480, software: 'UberSDR' });
+      await render();
+      return socket;
+    };
+    return { fixture, el, sockets, contexts, render, tuneLive };
+  };
+
+  it('shows Tune Live only on online UberSDR receivers the API marked relayable, and keeps Open Receiver on every card', async () => {
+    const { el } = await setupStreaming();
+
+    const tune = [...el.querySelectorAll('[data-testid="tune-live"]')].map((b) => b.closest('li')!.id);
+    expect(tune).toEqual(['rx-u1']);
+    const open = [...el.querySelectorAll('.rx__actions a')].map((a) => a.textContent!.trim());
+    expect(open).toHaveLength(liveList.items.length);
+    expect(open.every((t) => t.startsWith('Open Receiver'))).toBe(true);
+  });
+
+  it('Tune Live opens Spectrum View, confirms capabilities, connects and sends tuning commands as JSON', async () => {
+    const { el, sockets, tuneLive, render } = await setupStreaming();
+    const socket = await tuneLive();
+
+    expect(el.querySelector('#rf-tab-spectrum')!.getAttribute('aria-selected')).toBe('true');
+    expect(sockets).toHaveLength(1);
+    const url = new URL(socket.url);
+    expect(url.pathname).toBe('/api/rf/stream');
+    expect(Object.fromEntries(url.searchParams)).toEqual({ receiverId: 'u1', freqHz: '7074000', mode: 'usb', audio: 'false' });
+    expect(socket.binaryType).toBe('arraybuffer');
+    expect(el.querySelector('[data-testid="source-badge"]')!.textContent).toContain('Live RF');
+    const state = el.querySelector('[data-testid="stream-state"]')!;
+    expect(state.getAttribute('aria-live')).toBe('polite');
+    expect(state.textContent).toContain('Connected');
+    expect(state.textContent).toContain('USB · 7.074 MHz');
+    expect([...el.querySelectorAll('.sv__readouts dd')].map((d) => d.textContent!.trim())[2]).toBe('20');
+
+    const modes = [...el.querySelectorAll('.sv__modes .chip')] as HTMLButtonElement[];
+    expect(modes.map((m) => m.textContent!.trim())).toEqual(['USB', 'LSB', 'AM', 'SAM', 'CWU', 'CWL', 'NFM', 'FM']);
+    modes[1].click();
+    (el.querySelector('.sv__inline [aria-label="Step size"]')!.parentElement!.querySelectorAll('button')[1] as HTMLButtonElement).click();
+    await render();
+
+    expect(socket.sentJson()).toEqual([
+      { type: 'setMode', mode: 'lsb' },
+      { type: 'setFrequency', frequencyHz: 7_075_000 },
+    ]);
+    expect(modes[1].getAttribute('aria-pressed')).toBe('true');
+
+    // A spectrum frame from the relay fills the readouts.
+    const frame = new ArrayBuffer(24 + 4 * 4);
+    const view = new DataView(frame);
+    view.setUint8(0, SPECTRUM_TAG);
+    view.setUint32(4, 4, true);
+    view.setFloat64(8, 7_074_000, true);
+    view.setFloat64(16, 400, true);
+    [-100, -90, -80, -70].forEach((v, i) => view.setFloat32(24 + i * 4, v, true));
+    socket.receive(frame);
+    await render();
+    expect([...el.querySelectorAll('.sv__readouts dd')].map((d) => d.textContent!.trim())[1]).toBe('4');
+  });
+
+  it('Stop, leaving Spectrum View and destroying the page each close the socket', async () => {
+    const { fixture, el, tuneLive, render } = await setupStreaming();
+
+    const first = await tuneLive();
+    (el.querySelector('[data-testid="stop"]') as HTMLButtonElement).click();
+    await render();
+    expect(first.closed).toEqual({ code: 1000 });
+    expect(el.querySelector('[data-testid="stream-state"]')!.textContent).toContain('Not connected');
+
+    (el.querySelector('#rf-tab-live') as HTMLButtonElement).click();
+    await render();
+    const second = await tuneLive();
+    (el.querySelector('#rf-tab-live') as HTMLButtonElement).click();
+    await render();
+    expect(second.closed).toEqual({ code: 1000 });
+
+    const third = await tuneLive();
+    fixture.destroy();
+    expect(third.closed).toEqual({ code: 1000 });
+  });
+
+  it('keeps listening across tabs only when asked to', async () => {
+    const { el, tuneLive, render } = await setupStreaming();
+    const socket = await tuneLive();
+
+    (el.querySelector('.sv__keep input') as HTMLInputElement).click();
+    (el.querySelector('#rf-tab-live') as HTMLButtonElement).click();
+    await render();
+
+    expect(socket.closed).toBeNull();
+  });
+
+  it('badges the Simulated Demo Signal so it is never mistaken for live RF, and opens no socket', async () => {
+    const { el, sockets, render } = await setupStreaming();
+    (el.querySelector('#rf-tab-spectrum') as HTMLButtonElement).click();
+    await render();
+
+    const demo = [...el.querySelectorAll('.sv button')].find((b) => b.textContent!.trim() === 'Simulated Demo Signal') as HTMLButtonElement;
+    demo.click();
+    await render();
+
+    expect(el.querySelector('[data-testid="source-badge"]')!.textContent).toContain('Simulated Demo Signal');
+    expect(el.querySelector('[data-testid="source-badge"]')!.textContent).not.toContain('Live');
+    expect(sockets).toHaveLength(0);
+    expect(http.match((r) => r.url === '/api/rf/stream/capabilities')).toHaveLength(0);
+    expect((el.querySelector('[data-testid="audio-toggle"]') as HTMLButtonElement).disabled).toBe(true);
+    await wait(250);
+    await render();
+    expect(Number([...el.querySelectorAll('.sv__readouts dd')][1].textContent)).toBe(1024);
+    (el.querySelector('[data-testid="stop"]') as HTMLButtonElement).click();
+  });
+
+  it('creates the AudioContext only from Play Audio, and Mute stops forwarding and releases it', async () => {
+    const { el, contexts, tuneLive, render } = await setupStreaming();
+    const socket = await tuneLive();
+    expect(contexts).toHaveLength(0);
+
+    const toggle = el.querySelector('[data-testid="audio-toggle"]') as HTMLButtonElement;
+    expect(toggle.textContent!.trim()).toBe('Play Audio');
+    toggle.click();
+    await wait(0);
+    await render();
+
+    expect(contexts).toHaveLength(1);
+    expect(contexts[0].state).toBe('running');
+    expect(toggle.textContent!.trim()).toBe('Mute');
+    expect(toggle.getAttribute('aria-pressed')).toBe('true');
+    expect(el.querySelector('[data-testid="audio-note"]')!.textContent).toContain('Waiting for audio');
+
+    toggle.click();
+    await wait(0);
+    await render();
+    expect(socket.sentJson()).toEqual([{ type: 'setAudioEnabled', enabled: true }, { type: 'setAudioEnabled', enabled: false }]);
+    expect(contexts[0].closed).toBe(true);
+    expect(toggle.textContent!.trim()).toBe('Play Audio');
+  });
+
+  it('shows the unreachable banner with the demo one click away when the relay cannot be reached', async () => {
+    const { el, render, sockets } = await setupStreaming();
+    (el.querySelector('#rx-u1 [data-testid="tune-live"]') as HTMLButtonElement).click();
+    await render();
+    http.expectOne((r) => r.url === '/api/rf/stream/capabilities').flush(caps());
+    await wait(0);
+    sockets[0].drop();
+    await render();
+
+    const banner = el.querySelector('.sv .banner')!;
+    expect(banner.textContent).toContain('Live tuning is unreachable');
+    expect(el.querySelector('[data-testid="stream-state"]')!.textContent).toContain('Offline/Error');
+    (banner.querySelector('button') as HTMLButtonElement).click();
+    await render();
+    expect(el.querySelector('[data-testid="source-badge"]')!.textContent).toContain('Simulated Demo Signal');
+    expect(el.querySelector('.sv .banner')).toBeNull();
+    (el.querySelector('[data-testid="stop"]') as HTMLButtonElement).click();
+  });
+
+  it('reports slot-full and unsupported receivers without opening a socket for the latter', async () => {
+    const { el, render, sockets, tuneLive } = await setupStreaming();
+    const socket = await tuneLive();
+    socket.json({ type: 'status', state: 'slotFull', detail: 'Maximum unique users reached (20 of 20)', rxBytesPerSec: 0, software: 'UberSDR' });
+    await render();
+    expect(el.querySelector('[data-testid="stream-state"]')!.textContent).toContain('Slot Full');
+    expect(el.querySelector('[data-testid="stream-state"]')!.textContent).toContain('Maximum unique users reached');
+
+    (el.querySelector('#rf-tab-live') as HTMLButtonElement).click();
+    await render();
+    (el.querySelector('#rx-u1 [data-testid="tune-live"]') as HTMLButtonElement).click();
+    await render();
+    http.expectOne((r) => r.url === '/api/rf/stream/capabilities').flush(caps({ supported: false, reason: 'Live tuning is turned off (RfBench:Streaming:Enabled).', modes: [] }));
+    await wait(0);
+    await render();
+    expect(sockets).toHaveLength(1);
+    expect(el.querySelector('[data-testid="stream-state"]')!.textContent).toContain('turned off');
+  });
 });
 
 describe('ReceiverMap', () => {
@@ -568,5 +815,32 @@ describe('ReceiverMap', () => {
     expect(notes(working.el)).toEqual([]);
     // The pin table under the map still lists every placed receiver for keyboard and screen reader users.
     expect([...working.el.querySelectorAll('.pin-table tbody th')].map((th) => th.textContent!.trim())).toEqual(['Alpha OpenWebRX', 'Bravo Kiwi']);
+  });
+});
+
+describe('live-stream wire format', () => {
+  it('parses tagged spectrum and audio frames and serializes controls', () => {
+    const spectrum = new ArrayBuffer(24 + 8);
+    const sv = new DataView(spectrum);
+    sv.setUint8(0, SPECTRUM_TAG);
+    sv.setUint32(4, 2, true);
+    sv.setFloat64(8, 14_074_000, true);
+    sv.setFloat64(16, 200, true);
+    sv.setFloat32(24, -110, true);
+    sv.setFloat32(28, -60.5, true);
+    expect(parseSpectrum(spectrum)).toEqual({ centerHz: 14_074_000, spanHz: 200, bins: new Float32Array([-110, -60.5]) });
+
+    const audio = new ArrayBuffer(8 + 4);
+    const av = new DataView(audio);
+    av.setUint8(0, AUDIO_TAG);
+    av.setUint16(2, 1, true);
+    av.setUint32(4, 12_000, true);
+    av.setInt16(8, 1, true);
+    av.setInt16(10, -2, true);
+    expect(parseAudio(audio)).toEqual({ sampleRate: 12_000, channels: 1, pcm: new Int16Array([1, -2]) });
+    expect(parseSpectrum(audio)).toBeNull();
+
+    expect(serializeControl({ type: 'setBandwidth', low: -2700, high: -50 })).toBe('{"type":"setBandwidth","low":-2700,"high":-50}');
+    expect(serializeControl({ type: 'setAudioEnabled', enabled: true })).toBe('{"type":"setAudioEnabled","enabled":true}');
   });
 });
