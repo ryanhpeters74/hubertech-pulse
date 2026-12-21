@@ -265,6 +265,12 @@ describe('RecipesPage', () => {
     fixture.destroy();
   });
 
+  it('shows no 503 banner while the shared public key is not rate limited', async () => {
+    const { el } = await render([], discovery({ rateLimited: false, usesPublicKey: true, rateLimitMessage: null }));
+    expect(el.querySelector('.banner')).toBeNull();
+    expect(el.textContent).not.toContain('503');
+  });
+
   it('hides the banner when a private key is rate limited', async () => {
     const { el } = await render([], discovery({ rateLimited: true, usesPublicKey: false }));
     expect(el.querySelector('.banner')).toBeNull();

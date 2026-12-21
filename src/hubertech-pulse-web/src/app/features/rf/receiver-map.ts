@@ -3,6 +3,7 @@ import {
   Component,
   DestroyRef,
   ElementRef,
+  InjectionToken,
   computed,
   effect,
   inject,
@@ -39,6 +40,15 @@ const LONS = [-150, -120, -90, -60, -30, 0, 30, 60, 90, 120, 150];
 const MAX_ZOOM = 8;
 export const MAP_LOAD_TIMEOUT_MS = 8000;
 
+/** The parts of the MapLibre module this component uses. A type-only import: the library stays a lazy chunk. */
+export type MapLibreModule = Pick<typeof import('maplibre-gl'), 'Map' | 'setWorkerUrl'>;
+
+/** Loads MapLibre on demand. Replaceable in tests (a failing loader, or a fake map that errors or loads). */
+export const MAPLIBRE_LOADER = new InjectionToken<() => Promise<MapLibreModule>>('MAPLIBRE_LOADER', {
+  providedIn: 'root',
+  factory: () => () => import('maplibre-gl').then(({ Map, setWorkerUrl }) => ({ Map, setWorkerUrl })),
+});
+
 /**
  * Receiver map. With no style URL (the default) it is an offline SVG world graticule: zero external requests. With
  * <c>RfBench:MapStyleUrl</c> set, MapLibre is loaded on demand; any load error or timeout falls back to the SVG.
@@ -60,6 +70,7 @@ export class ReceiverMap {
   readonly hover = output<string | null>();
 
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly loadLibrary = inject(MAPLIBRE_LOADER);
   private readonly glContainer = viewChild<ElementRef<HTMLDivElement>>('gl');
 
   protected readonly lats = LATS;
@@ -201,7 +212,7 @@ export class ReceiverMap {
     };
     try {
       ensureStylesheet('vendor/maplibre/maplibre-gl.css');
-      const lib = await import('maplibre-gl');
+      const lib = await this.loadLibrary();
       lib.setWorkerUrl(new URL('vendor/maplibre/maplibre-gl-worker.mjs', document.baseURI).href);
       const container = this.glContainer()?.nativeElement;
       if (!container) {

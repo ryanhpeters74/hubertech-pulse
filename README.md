@@ -25,8 +25,11 @@ powershell -ExecutionPolicy Bypass -File .\scripts\start-pulse.ps1
 # Rebuild UI + API (after pulling or editing code), then launch
 powershell -ExecutionPolicy Bypass -File .\scripts\start-pulse.ps1 -Rebuild
 
-# Custom port (1024-65535); -NoBrowser skips opening the browser
+# Custom port (1024-65535)
 powershell -ExecutionPolicy Bypass -File .\scripts\start-pulse.ps1 -Port 5181
+
+# Don't open the browser (e.g. a rebuild check); Ctrl+C stops the API and frees the port
+powershell -ExecutionPolicy Bypass -File .\scripts\start-pulse.ps1 -Rebuild -NoBrowser
 
 # Online-safe SQLite backup while the app is running (loopback only)
 Invoke-RestMethod -Method Post -Uri http://127.0.0.1:5180/api/system/backup
@@ -35,13 +38,34 @@ Invoke-RestMethod -Method Post -Uri http://127.0.0.1:5180/api/system/backup
 The launcher:
 
 1. Builds the SPA with `npm run build -- --configuration production`, using the output path from `angular.json`. Stale bundles are cleared from `wwwroot` first. If `node_modules` is missing, it runs `npm ci` first.
-2. Publishes the API in Release to `artifacts\api-release`.
+2. Publishes the API in Release to `artifacts\api-release`. Its `wwwroot` is replaced each time, so it holds exactly the current UI build, MapLibre assets included.
 3. Runs `dotnet Hubertech.Pulse.Api.dll --urls http://127.0.0.1:<Port>` directly, not `dotnet run`, then waits up to 30 s for `/health`.
 4. Opens the browser and prints the URL, PID, database path and backup command.
 
 **Ctrl+C** stops the API. If the port is busy or the API fails to start, the launcher exits non-zero with a message.
 
 Without `-Rebuild`, an existing build is reused. Pass `-Rebuild` after changing code.
+
+**First run needs no setup.** The database is created at `%LOCALAPPDATA%\Hubertech.Pulse\hubertech_pulse.db` and migrated automatically. Each module then fills itself in the background, without a click: Autodesk Pulse syncs its built-in feeds and runs Stack Overflow and GitHub discovery, Deep Recipes searches Marginalia, and RF Bench loads the sdr-list.xyz receiver registry and starts probing it. `GET /api/system/activity` and the Overview page show progress. Set `AutoDiscovery__Enabled=false` for a session with no outbound requests.
+
+### Optional: higher discovery quotas
+
+Everything works without keys. Set these as environment variables (or in `appsettings.json`) before launching to raise the external quotas:
+
+| Variable | Effect |
+| --- | --- |
+| `DeepRecipes__Discovery__ApiKey` | A dedicated, free non-commercial Marginalia key (ask `contact@marginalia-search.com`). The default `public` key shares one rate-limited pool that often answers HTTP `503`. |
+| `AutodeskPulse__StackExchange__ApiKey` | A Stack Exchange app key raises the anonymous quota from about 300 to 10,000 requests per day. |
+| `AutodeskPulse__GitHub__Token` | A GitHub token raises repository search from 10 to 30 requests per minute. A token with no scopes is enough. |
+
+```powershell
+$env:DeepRecipes__Discovery__ApiKey = "your-marginalia-key"
+$env:AutodeskPulse__StackExchange__ApiKey = "your-stackexchange-key"
+$env:AutodeskPulse__GitHub__Token = "your-github-token"
+powershell -ExecutionPolicy Bypass -File .\scripts\start-pulse.ps1
+```
+
+Keys are only sent to their own API and are never stored in the database or returned by any endpoint.
 
 ## Develop
 
@@ -178,7 +202,7 @@ A hands-off recipe aggregator. It finds clean recipe pages on small, independent
 
 **V3 Bench & Logs (second tab):**
 
-Offline bench tools for an RTL-SDR Blog V3 and the Hubertech.SdrSuite modules. **RF Bench makes no network requests.** It registers no `HttpClient` and no hosted service, polls nothing, proxies nothing and loads no map tiles or map library. The plot is an inline SVG graticule drawn in the browser.
+Offline bench tools for an RTL-SDR Blog V3 and the Hubertech.SdrSuite modules. **This tab makes no network requests:** it polls nothing, proxies nothing and loads no map tiles or map library. Its plot is an inline SVG graticule drawn in the browser. (The network activity of RF Bench is all in the Live Receivers tab above.)
 
 - **V3 frequency check:** below 500 kHz or above 1,766 MHz is out of range. 500 kHz–24 MHz uses Q-branch direct sampling: there is a 25 MHz low-pass filter and no hardware gain control, and near 14.4 MHz you get a Nyquist mirroring warning that gives the image frequency. 24–1,766 MHz uses the R820T2/R860 quadrature tuner: 2.4 MSPS maximum stable (4.8 MB/s over USB) and a 1 PPM TCXO. Within 5 MHz of the 1420.405751 MHz hydrogen line you are reminded that you need a dish or horn and an LNA on the 4.5 V bias-tee (180 mA max). The check also lists overlapping SdrSuite allocations with their dipole suitability.
 - **QTH calculator:** converts 4- and 6-character Maidenhead locators to their centre point, and gives the distance (Haversine, km and mi) and initial bearing from your home grid. The home grid is saved in the browser; it defaults to `RfBench:HomeGrid`.
@@ -229,7 +253,7 @@ Any server-side fetch of a user-supplied URL must go through `SafeUrlValidator`.
 | `ConnectionStrings:DefaultConnection` | `""` | Empty = `%LOCALAPPDATA%\Hubertech.Pulse\hubertech_pulse.db`. An explicit value is used as-is; a relative path is anchored to the content root. |
 | `AllowedOrigins` | `[]` | CORS origins (Development adds the local Angular dev server). Same-origin hosting and the dev proxy need none. |
 | `RateLimiting:WriteEndpoints` | `30` per `60` s | `PermitLimit`, `WindowSeconds` and `QueueLimit` of the `write-endpoints` policy, per client IP. |
-| `AutoDiscovery:Enabled` | `true` | Kill switch for all automatic background network work (Autodesk catch-up sync and source discovery, recipe discovery and re-crawls, feed recovery). `false` = nothing is fetched unless you click Sync, Crawl now or a Discover button. |
+| `AutoDiscovery:Enabled` | `true` | Kill switch for all automatic background network work (Autodesk catch-up sync and source discovery, recipe discovery and re-crawls, feed recovery, RF registry sync and receiver probes). `false` = nothing is fetched unless you click Sync, Crawl now, Refresh or a Discover button. |
 | `AutoDiscovery:StartupDelaySeconds` | `2` | Wait before the first background pass, so startup and the first page load stay fast. |
 | `AutoDiscovery:DormancyDays` | `180` (not in the file) | An Active feed whose newest post is older than this becomes Stale. |
 | `AutoDiscovery:RequestTimeoutSeconds`, `MaxResponseBytes`, `UserAgent` | `15`, 5 MB, `HubertechPulse/1.0 (…)` (not in the file) | Defaults for `ResilientHttpFetcher`. Autodesk feeds always use 15 s and 5 MB. |
@@ -264,9 +288,10 @@ A leftover `src/Hubertech.Pulse.Api/data/hubertech_pulse.db` from early builds t
 - **Local only:** the API listens on loopback (`127.0.0.1:5180`). There is no cloud host, domain, reverse proxy or Docker image.
 - **Intermittent use:** the app is expected to be closed most of the time.
   - On each start, **Autodesk Pulse** catches up enabled feeds that have gone stale.
-  - RSS/Atom feeds only list recent posts, so entries that drop out of a feed while the app is closed cannot be recovered later.
+  - RSS/Atom feeds only list a rolling window of recent posts, so entries that drop out of a feed while the app is closed cannot be recovered later.
+  - Receiver uptime only counts while the app is open.
 - **Deep Recipes** searches Marginalia and reads the recipe pages it returns, the sites those pages link to, and the feeds, sitemaps and pages you add. It honours `robots.txt` everywhere and spaces requests to the same site 2 s apart.
-- **RF Bench** is fully offline. Its world map is an inline SVG graticule, and it makes no outbound HTTP requests. Bookmark URLs are validated on save, never fetched.
+- **RF Bench** syncs the sdr-list.xyz registry and probes each receiver's web page (headers only). It does not scrape KiwiSDR listing pages, and it never proxies receiver audio or WebSockets. Clicking a receiver opens its own web interface in a new tab, pre-tuned to your frequency and mode when its software supports that. The V3 Bench & Logs tab is fully offline, and bookmark URLs are validated on save, never fetched.
 - **Hands-off maintenance:** Autodesk feeds back off when they fail, follow permanent moves, find relocated feeds on their own site and retire themselves after two weeks in quarantine, so a feed list left alone for months stays clean. Set `AutoDiscovery:Enabled` to `false` for a session with no automatic network traffic at all; manual actions still work.
-- **Cold start makes requests by design:** with the shipped defaults, a launch catches up Autodesk sources and runs Autodesk and recipe discovery when due. Set `AutoDiscovery:Enabled` to `false` and a launch makes no outbound HTTP requests at all; the integration tests check this.
+- **Cold start makes requests by design:** with the shipped defaults, a launch catches up Autodesk sources, runs Autodesk and recipe discovery when due, and syncs and probes the RF receiver registry. Set `AutoDiscovery:Enabled` to `false` and a launch makes no outbound HTTP requests at all; the integration tests check this.
 - **URL safety:** every server-side fetch of a user-supplied URL goes through `SafeUrlValidator`. It rejects non-HTTP(S) schemes, credentials and loopback/private/link-local addresses, and re-checks the resolved IP on every connection, which also covers redirects and DNS rebinding.

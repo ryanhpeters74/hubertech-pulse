@@ -4,6 +4,7 @@ import { HttpTestingController, TestRequest, provideHttpClientTesting } from '@a
 import { provideRouter } from '@angular/router';
 import { decodeGrid, formatMHz, greatCircle, isGrid, normalizeGrid, routePath, toHz } from './rf-math';
 import { RfPage } from './rf-page';
+import { MAPLIBRE_LOADER, MapLibreModule, ReceiverMap } from './receiver-map';
 import { HOME_GRID_KEY } from './rf-store';
 import { GridResult, LiveReceiver, LiveReceiverList, LiveReceiverStats, RfBand, RfConfig, RfLog, RfLogPage, V3Check } from './rf.models';
 
@@ -311,6 +312,28 @@ describe('RfPage', () => {
     });
   });
 
+  it('opens and bookmarks exactly the pre-tuned link the API built for each receiver', async () => {
+    const tuned: LiveReceiverList = {
+      total: 3, matched: 3, fromGrid: 'FN31pr',
+      items: [
+        rx({ deepLinkUrl: 'http://alpha.example.org:8073/#freq=7074000,mod=usb' }),
+        rx({ id: 'r2', name: 'Bravo Kiwi', software: 'KiwiSDR', url: 'http://bravo.example.com:8073/', deepLinkUrl: 'http://bravo.example.com:8073/?f=7074.00usb' }),
+        rx({ id: 'r3', name: 'Charlie WebSDR', software: 'WebSDR', url: 'http://charlie.example.net:8901/', deepLinkUrl: 'http://charlie.example.net:8901/' }),
+      ],
+    };
+    const fixture = await setupLive(tuned);
+    const el: HTMLElement = fixture.nativeElement;
+    const cards = [...el.querySelectorAll('.rx')];
+
+    // Shown verbatim: the client never rebuilds or rewrites a receiver link.
+    expect(cards.map((c) => (c.querySelector('a') as HTMLAnchorElement).getAttribute('href'))).toEqual(tuned.items.map((r) => r.deepLinkUrl));
+    expect(cards.map((c) => c.querySelector('a')!.textContent)).toEqual(tuned.items.map((r) => `Open Receiver ${r.name} (opens in a new tab)`));
+
+    (cards[1].querySelector('.rx__actions button') as HTMLButtonElement).click();
+    const req = http.expectOne((r) => r.url === '/api/rf/bookmarks' && r.method === 'POST');
+    expect(req.request.body.url).toBe('http://bravo.example.com:8073/?f=7074.00usb');
+  });
+
   it('explains an empty list when automatic discovery is off and starts a refresh on request', async () => {
     const empty: LiveReceiverList = { total: 0, matched: 0, fromGrid: null, items: [] };
     const fixture = await setupLive(empty, { ...stats, total: 0, online: 0, listeners: 0, medianLatencyMs: null, bySoftware: [], lastProbeUtc: null, autoDiscovery: false });
@@ -465,5 +488,85 @@ describe('RfPage', () => {
     expect(link.getAttribute('href')).toBe('https://sdr.example.com/');
     expect(link.target).toBe('_blank');
     expect(link.rel).toBe('noopener noreferrer');
+  });
+});
+
+describe('ReceiverMap', () => {
+  const STYLE = 'https://tiles.example.com/style.json';
+
+  /** Stands in for maplibre-gl's Map: records listeners so a test can fire 'load' or 'error'. */
+  class FakeMap {
+    static last: FakeMap | null = null;
+    readonly listeners = new Map<string, () => void>();
+    removed = false;
+    constructor(readonly options: { container: HTMLElement; style: string }) { FakeMap.last = this; }
+    on(type: string, layerOrListener: unknown, listener?: unknown) {
+      if (typeof layerOrListener === 'function' && listener === undefined) this.listeners.set(type, layerOrListener as () => void);
+    }
+    fire(type: string) { this.listeners.get(type)?.(); }
+    getSource() { return { setData: () => undefined }; }
+    setFilter() { return undefined; }
+    getCanvas() { return document.createElement('canvas'); }
+    addSource() { return undefined; }
+    addLayer() { return undefined; }
+    remove() { this.removed = true; }
+  }
+
+  const fakeLibrary = { Map: FakeMap, setWorkerUrl: vi.fn() } as unknown as MapLibreModule;
+
+  const mount = async (styleUrl: string, loader: () => Promise<MapLibreModule>) => {
+    FakeMap.last = null;
+    TestBed.configureTestingModule({ imports: [ReceiverMap], providers: [{ provide: MAPLIBRE_LOADER, useValue: loader }] });
+    const fixture = TestBed.createComponent(ReceiverMap);
+    fixture.componentRef.setInput('receivers', receivers.items);
+    fixture.componentRef.setInput('styleUrl', styleUrl);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    return { fixture, el: fixture.nativeElement as HTMLElement };
+  };
+
+  const notes = (el: HTMLElement) => [...el.querySelectorAll('.map-note')].map((p) => p.textContent!.trim());
+
+  it('draws the offline SVG and never loads the library when no style URL is set', async () => {
+    const loader = vi.fn(async () => fakeLibrary);
+    const { el } = await mount('', loader);
+
+    expect(loader).not.toHaveBeenCalled();
+    expect(el.querySelector('svg.world')).not.toBeNull();
+    expect(el.querySelectorAll('svg.world circle.pin')).toHaveLength(2);
+    expect(el.querySelector('.gl')).toBeNull();
+    expect(notes(el)).toEqual([]);
+  });
+
+  it('falls back to the SVG with a notice when the library cannot be loaded', async () => {
+    const { el } = await mount(STYLE, () => Promise.reject(new Error('chunk failed')));
+
+    expect(el.querySelector('svg.world')).not.toBeNull();
+    expect(notes(el)).toEqual(['The map library could not be loaded. Showing the built-in world map instead.']);
+    expect((el.querySelector('button[aria-label="Zoom in"]') as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('falls back to the SVG when the style fails, and switches to MapLibre when it loads', async () => {
+    const failing = await mount(STYLE, async () => fakeLibrary);
+    const broken = FakeMap.last!;
+    expect(broken.options.style).toBe(STYLE);
+    expect(notes(failing.el)).toEqual(['Loading the map…']);
+    broken.fire('error');
+    failing.fixture.detectChanges();
+    expect(broken.removed).toBe(true);
+    expect(failing.el.querySelector('svg.world')).not.toBeNull();
+    expect(notes(failing.el)).toEqual(['The map style could not be loaded. Showing the built-in world map instead.']);
+    failing.fixture.destroy();
+    TestBed.resetTestingModule();
+
+    const working = await mount(STYLE, async () => fakeLibrary);
+    FakeMap.last!.fire('load');
+    working.fixture.detectChanges();
+    expect(working.el.querySelector('svg.world')).toBeNull();
+    expect(working.el.querySelector('.gl')!.classList).not.toContain('gl--hidden');
+    expect(notes(working.el)).toEqual([]);
+    // The pin table under the map still lists every placed receiver for keyboard and screen reader users.
+    expect([...working.el.querySelectorAll('.pin-table tbody th')].map((th) => th.textContent!.trim())).toEqual(['Alpha OpenWebRX', 'Bravo Kiwi']);
   });
 });

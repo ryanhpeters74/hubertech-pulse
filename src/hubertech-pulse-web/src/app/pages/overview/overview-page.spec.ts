@@ -108,6 +108,43 @@ describe('OverviewPage', () => {
   });
 });
 
+describe('OverviewPage timestamps', () => {
+  it('formats every overview timestamp in UTC and labels it, whatever offset the server sent', async () => {
+    TestBed.configureTestingModule({
+      imports: [OverviewPage],
+      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()],
+    });
+    const fixture = TestBed.createComponent(OverviewPage);
+    const http = TestBed.inject(HttpTestingController);
+    const tile = (moduleKey: string, updatedUtc: string) => ({
+      moduleKey, displayName: moduleKey, routePath: '/' + moduleKey, status: 'ok', headline: moduleKey, updatedUtc,
+      metrics: [{ label: 'Last crawl', value: '2026-12-20 11:58', unit: 'UTC' }],
+    });
+
+    http.expectOne('/api/dashboard/summary').flush({
+      generatedUtc: '2026-12-20T12:00:00Z', moduleCount: 3,
+      // The same instant, written three ways: every card must show 10:04:03 UTC.
+      modules: [tile('autodesk', '2026-12-20T10:04:03Z'), tile('recipes', '2026-12-20T05:04:03-05:00'), tile('rf', '2026-12-20T11:04:03+01:00')],
+    });
+    http.expectOne('/health').flush({
+      status: 'Healthy', database: { provider: 'SQLite', status: 'Connected' }, serverTimeUtc: '2026-12-20T13:04:03+01:00',
+    });
+    http.expectOne('/api/system/activity').flush(IDLE_ACTIVITY);
+    await fixture.whenStable();
+    const el: HTMLElement = fixture.nativeElement;
+
+    const cardTimes = [...el.querySelectorAll('.bento time')].map((t) => t.textContent!.trim());
+    expect(cardTimes).toEqual(['10:04:03 UTC', '10:04:03 UTC', '10:04:03 UTC']);
+    expect(el.querySelector('aside time')!.textContent).toBe('2026-12-20 12:04:03 UTC');
+    // Every visible time on the page carries the UTC label: no mix of local and UTC clocks.
+    expect([...el.querySelectorAll('time')].every((t) => t.textContent!.trim().endsWith('UTC'))).toBe(true);
+    // Date metrics come from the server already in UTC and carry the UTC unit next to the value.
+    expect([...el.querySelectorAll('.bento .tile__metric')].map((m) =>
+      [m.querySelector('dt')!.textContent, m.querySelector('.tile__value')!.textContent, m.querySelector('.tile__unit')!.textContent]))
+      .toEqual(Array(3).fill(['Last crawl', '2026-12-20 11:58', 'UTC']));
+  });
+});
+
 describe('layoutMetrics', () => {
   const m = (label: string, value: string, unit?: string) => ({ label, value, unit });
 

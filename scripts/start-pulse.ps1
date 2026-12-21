@@ -6,6 +6,7 @@
     Windows PowerShell 5.1 launcher for intermittent, local-only use.
       1. Builds the Angular SPA into src\Hubertech.Pulse.Api\wwwroot when -Rebuild is given or wwwroot\index.html is missing.
       2. Publishes the API (Release) to artifacts\api-release when -Rebuild is given, the DLL is missing, or the UI was just rebuilt.
+         The published wwwroot is replaced each time, so it holds exactly the current UI build (MapLibre assets included).
       3. Runs "dotnet <dll>" directly (not "dotnet run", which leaves an orphaned child process on Ctrl+C),
          waits for /health, opens the browser, and stops the API when you press Ctrl+C.
 
@@ -199,6 +200,11 @@ if ($Rebuild -or -not (Test-Path -LiteralPath $indexHtml)) {
 if ($Rebuild -or $uiBuilt -or -not (Test-Path -LiteralPath $apiDll)) {
     $dotnetPath = Get-RequiredCommand @('dotnet.exe', 'dotnet') 'Install the .NET 10 SDK (see global.json).'
     Write-Host "Publishing the API (Release) to $publishDir..."
+    # dotnet publish never deletes old files: clear the published wwwroot so stale hashed bundles cannot pile up.
+    $publishedWwwroot = Join-Path $publishDir 'wwwroot'
+    if (Test-Path -LiteralPath $publishedWwwroot) {
+        Remove-Item -LiteralPath $publishedWwwroot -Recurse -Force
+    }
     # Run from the repo root so global.json selects the pinned SDK.
     Push-Location -LiteralPath $repoRoot
     try {

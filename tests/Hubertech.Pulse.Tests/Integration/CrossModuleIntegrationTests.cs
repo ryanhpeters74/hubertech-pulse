@@ -7,6 +7,8 @@ using Hubertech.Pulse.Api.Modules.Autodesk;
 using Hubertech.Pulse.Api.Modules.Recipes;
 using Hubertech.Pulse.Tests.Autodesk;
 using Hubertech.Pulse.Tests.Recipes;
+using Hubertech.Pulse.Tests.Rf;
+using Hubertech.Pulse.Api.Modules.Rf;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Data.Sqlite;
@@ -168,6 +170,9 @@ public sealed class CrossModuleIntegrationTests : IDisposable
             capturedUtc = "2026-03-01T03:00:00Z", moduleName = "Wideband CW Skimmer", frequencyHz = 14025000, mode = "CW", notes = "Aurora flutter on 20m",
         });
         Assert.Equal(HttpStatusCode.Created, log.StatusCode);
+        var receiver = LiveReceiverHost.Node("aurora-rx.example.org");
+        receiver.Name = "Aurora Borealis WebSDR";
+        await factory.AddNodesAsync(receiver);
 
         var result = (await client.GetFromJsonAsync<GlobalSearchResponseDto>("/api/search?q=aurora"))!;
 
@@ -175,6 +180,7 @@ public sealed class CrossModuleIntegrationTests : IDisposable
         Assert.Contains(result.Hits, h => h.ModuleKey == "autodesk" && h.Title.Contains("Aurora add-in"));
         Assert.Contains(result.Hits, h => h.ModuleKey == "recipes" && h.Title == "Aurora lentil soup");
         Assert.Contains(result.Hits, h => h.ModuleKey == "rf" && h.RoutePath == "/rf#rf-logbook");
+        Assert.Contains(result.Hits, h => h.ModuleKey == "rf" && h.Title == "Aurora Borealis WebSDR" && h.ExternalUrl == receiver.Url);
         Assert.Empty((await client.GetFromJsonAsync<GlobalSearchResponseDto>("/api/search?q="))!.Hits);
     }
 
@@ -217,8 +223,12 @@ public sealed class CrossModuleIntegrationTests : IDisposable
         var imported = (await import.Content.ReadFromJsonAsync<OpmlImportResultDto>())!;
         Assert.Equal((0, 1), (imported.Added, imported.Rejected));
 
+        // A receiver announcing itself is held to the same rule (its URL is built from hostname and port).
+        await AssertRejected(await client.PostAsJsonAsync(RfReceiverEndpoints.PushRoute, new { name = "Bad", hostname = url, port = 8073 }), "hostname");
+
         Assert.Equal(0, await factory.WithDbAsync(async db =>
-            await db.AutodeskFeedSources.CountAsync() + await db.RecipeSeeds.CountAsync() + await db.RfStationBookmarks.CountAsync()));
+            await db.AutodeskFeedSources.CountAsync() + await db.RecipeSeeds.CountAsync() + await db.RfStationBookmarks.CountAsync()
+            + await db.RfLiveReceivers.CountAsync()));
         Assert.Empty(recorder.Requests); // validation never fetches
     }
 
@@ -264,6 +274,33 @@ public sealed class CrossModuleIntegrationTests : IDisposable
 
         Assert.Empty(recorder.Requests);
         Assert.Equal(0, recorder.DnsLookups);
+    }
+
+    [Fact]
+    public async Task Kill_switch_off_means_zero_outbound_requests_even_with_every_module_configured_to_discover()
+    {
+        var recorder = new OutboundRecorder();
+        await using var factory = Host(recorder, new Dictionary<string, string?>
+        {
+            ["AutoDiscovery:Enabled"] = "false",
+            ["AutoDiscovery:StartupDelaySeconds"] = "0",
+            // Everything else exactly as shipped: built-in feeds, every discovery provider, startup passes on.
+            ["AutodeskPulse:SeedBuiltInSources"] = "true",
+            ["AutodeskPulse:AutoDiscoverOnStartup"] = "true",
+            ["AutodeskPulse:StackExchange:Enabled"] = "true",
+            ["AutodeskPulse:GitHub:Enabled"] = "true",
+            ["AutodeskPulse:BlogrollDiscovery:Enabled"] = "true",
+            ["DeepRecipes:AutoDiscoverOnStartup"] = "true",
+            ["DeepRecipes:LinkGraph:Enabled"] = "true",
+            ["RfBench:AutoDiscoverOnStartup"] = "true",
+        });
+
+        (await factory.CreateClient().GetAsync("/health")).EnsureSuccessStatusCode();
+        await Task.Delay(2000); // well past every 0-second startup delay
+
+        Assert.Empty(recorder.Requests);
+        Assert.Equal(0, recorder.DnsLookups);
+        Assert.True(await factory.WithDbAsync(db => db.AutodeskFeedSources.AnyAsync())); // seeding is local; only fetching is off
     }
 
     [Fact]
