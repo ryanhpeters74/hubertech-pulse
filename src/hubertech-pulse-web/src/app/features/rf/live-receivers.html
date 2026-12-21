@@ -1,0 +1,153 @@
+<section class="telemetry card" aria-labelledby="rx-telemetry-heading">
+  <h2 id="rx-telemetry-heading" class="visually-hidden">Receiver telemetry</h2>
+  <dl class="metrics">
+    <div><dt>Online Nodes</dt><dd class="num">{{ store.stats()?.online ?? '—' }}</dd></div>
+    <div><dt>Active Listeners</dt><dd class="num">{{ store.stats()?.listeners ?? '—' }}</dd></div>
+    <div><dt>Median Latency</dt><dd class="num">{{ store.stats()?.medianLatencyMs ?? '—' }}@if (store.stats()?.medianLatencyMs != null) {<span class="unit"> ms</span>}</dd></div>
+    <div><dt>Last Probe</dt><dd class="num">{{ lastProbe() }}</dd></div>
+  </dl>
+  <div class="live">
+    <span class="live__state" [class.live__state--on]="store.stats()?.autoDiscovery" [class.live__state--busy]="store.refreshing()">
+      <span class="live__dot" aria-hidden="true"></span>{{ liveLabel() }}
+    </span>
+    <button type="button" class="btn btn--small" (click)="store.refresh()" [disabled]="store.refreshing()" [attr.aria-busy]="store.refreshing()">
+      {{ store.refreshing() ? 'Refreshing…' : 'Refresh' }}
+    </button>
+  </div>
+</section>
+
+<form class="filters" role="search" aria-label="Filter receivers" (submit)="$event.preventDefault()">
+  <div class="bands" role="group" aria-label="Band">
+    @for (b of bands; track b.key) {
+      <button type="button" class="chip" [attr.aria-pressed]="store.band() === b.key" (click)="setBand(b.key)">{{ b.label }}</button>
+    }
+  </div>
+  <div class="filter-row">
+    <div class="field grow">
+      <label for="rx-q">Search</label>
+      <input id="rx-q" class="input" type="search" placeholder="Name, grid or antenna" [value]="store.q()" (input)="setText($any($event.target).value)" />
+    </div>
+    <div class="field tune">
+      <label for="rx-freq">Tune to</label>
+      <div class="joined">
+        <input id="rx-freq" class="input num" type="number" min="0" step="any" inputmode="decimal" [value]="store.freqText()"
+          (input)="setFreq($any($event.target).value)" [attr.aria-invalid]="!!store.freqError()"
+          [attr.aria-describedby]="store.freqError() ? 'rx-freq-error' : 'rx-freq-hint'" />
+        <select class="input" aria-label="Frequency unit" [value]="store.freqUnit()" (change)="setUnit($any($event.target).value)">
+          <option value="kHz">kHz</option><option value="MHz">MHz</option><option value="GHz">GHz</option>
+        </select>
+      </div>
+      @if (store.freqError()) { <p id="rx-freq-error" class="field-error">{{ store.freqError() }}</p> }
+      @else { <p id="rx-freq-hint" class="hint">Shows receivers covering it; links open pre-tuned.</p> }
+    </div>
+    <div class="field">
+      <label for="rx-mode">Mode</label>
+      <select id="rx-mode" class="input" [value]="store.tuneMode()" (change)="setMode($any($event.target).value)">
+        <option value="">Default</option>
+        @for (m of modes; track m) { <option [value]="m">{{ m.toUpperCase() }}</option> }
+      </select>
+    </div>
+    <div class="field">
+      <label for="rx-software">Software</label>
+      <select id="rx-software" class="input" [value]="store.software()" (change)="setSoftware($any($event.target).value)">
+        <option value="">All</option>
+        @for (s of store.softwareOptions(); track s) { <option [value]="s">{{ s }}</option> }
+      </select>
+    </div>
+    <div class="field">
+      <label for="rx-sort">Sort</label>
+      <select id="rx-sort" class="input" [value]="store.sort()" (change)="setSort($any($event.target).value)">
+        @for (s of sorts(); track s) { <option [value]="s">{{ sortLabels[s] }}</option> }
+      </select>
+    </div>
+  </div>
+  <div class="filter-row filter-row--checks">
+    <label class="check"><input type="checkbox" [checked]="store.openOnly()" (change)="toggle('openOnly', $any($event.target).checked)" /> Open slots only</label>
+    <label class="check"><input type="checkbox" [checked]="store.includeOffline()" (change)="toggle('includeOffline', $any($event.target).checked)" /> Include offline</label>
+    <button type="button" class="btn btn--small" (click)="store.clearFilters()">Clear filters</button>
+  </div>
+</form>
+
+<div class="bar">
+  <p class="count" aria-live="polite" aria-atomic="true">{{ store.countText() }}</p>
+  <div class="switcher" role="group" aria-label="Layout">
+    @for (v of ['split', 'map', 'list']; track v) {
+      <button type="button" class="seg" [attr.aria-pressed]="layout() === v" (click)="layout.set($any(v))">{{ v === 'split' ? 'Split' : v === 'map' ? 'Map' : 'List' }}</button>
+    }
+  </div>
+</div>
+@if (store.error()) { <p class="form-error" role="alert">{{ store.error() }}</p> }
+
+<div class="workspace" [attr.data-layout]="layout()">
+  <app-receiver-map class="pane pane--map" [receivers]="store.items()" [selectedId]="store.selectedId()" [hoveredId]="store.hoveredId()"
+    [styleUrl]="styleUrl()" [home]="homePoint()" (pick)="pickFromMap($event)" (hover)="store.hoveredId.set($event)" />
+
+  <div class="pane pane--list">
+    @if (detail(); as d) {
+      <section class="detail" aria-labelledby="rx-detail-heading">
+        <div class="detail__head">
+          <h3 id="rx-detail-heading" tabindex="-1">{{ d.name }}</h3>
+          <button type="button" class="btn btn--small" (click)="closeDetail()">Close<span class="visually-hidden"> details</span></button>
+        </div>
+        <dl class="kv">
+          <div><dt>Address</dt><dd class="mono">{{ d.hostname }}:{{ d.port }}</dd></div>
+          <div><dt>Software</dt><dd>{{ d.software }}{{ d.version ? ' ' + d.version : '' }}{{ d.backend ? ' · ' + d.backend : '' }}</dd></div>
+          <div><dt>Coverage</dt><dd class="num">{{ range(d) }}</dd></div>
+          <div><dt>Source</dt><dd>{{ d.source === 'DirectPush' ? 'Direct push' : 'Registry' }}</dd></div>
+          <div><dt>Last checked</dt><dd class="num">{{ utc(d.lastCheckedUtc) }}</dd></div>
+          <div><dt>Last seen</dt><dd class="num">{{ utc(d.lastSeenUtc) }}</dd></div>
+        </dl>
+        <p class="hint">Press Escape to close. Pulse only checks that this page answers; audio plays in the receiver's own page.</p>
+      </section>
+    }
+
+    <ul class="cards" aria-label="Receivers">
+      @for (r of store.visibleItems(); track r.id) {
+        <li class="rx" [id]="'rx-' + r.id" [class.rx--selected]="r.id === store.selectedId()" [class.rx--hovered]="r.id === store.hoveredId()"
+          (mouseenter)="store.hoveredId.set(r.id)" (mouseleave)="store.hoveredId.set(null)">
+          <div class="rx__head">
+            <span class="badge-status" [class]="'badge-status badge-status--' + status(r)"><span class="badge-status__dot" aria-hidden="true"></span>{{ statusLabels[status(r)] }}</span>
+            <span class="rx__software">{{ r.software }}</span>
+          </div>
+          <h3 class="rx__name"><button type="button" class="card__title" [attr.aria-expanded]="detailId() === r.id" (click)="openDetail(r, $event)">{{ r.name }}</button></h3>
+          <dl class="rx__facts">
+            <div><dt>Range</dt><dd class="num">{{ range(r) }}</dd></div>
+            <div>
+              <dt>Listeners</dt>
+              <dd class="num">{{ r.users }}{{ r.maxUsers > 0 ? ' / ' + r.maxUsers : '' }}
+                @if (r.maxUsers > 0) { <span class="slots" aria-hidden="true"><span class="slots__fill" [class.slots__fill--full]="r.isFull" [style.width.%]="load(r)"></span></span> }
+              </dd>
+            </div>
+            <div><dt>Latency</dt><dd class="num">{{ r.latencyMs != null ? r.latencyMs + ' ms' : '—' }}</dd></div>
+            <div><dt>24 h uptime</dt><dd class="num">{{ r.uptimePercent != null ? r.uptimePercent + '%' : '—' }}</dd></div>
+            <div><dt>Grid</dt><dd class="mono">{{ r.gridLocator ?? '—' }}</dd></div>
+            @if (distance(r); as dist) { <div><dt>From home</dt><dd class="num">{{ dist }}</dd></div> }
+            @if (r.antenna) { <div class="wide"><dt>Antenna</dt><dd>{{ r.antenna }}</dd></div> }
+          </dl>
+          <div class="rx__actions">
+            <a class="btn btn--primary btn--small" [href]="r.deepLinkUrl" target="_blank" rel="noopener noreferrer">Open Receiver<span class="visually-hidden"> {{ r.name }} (opens in a new tab)</span></a>
+            <button type="button" class="btn btn--small" (click)="saveBookmark(r)" [disabled]="saving() === r.id">Save Bookmark<span class="visually-hidden"> for {{ r.name }}</span></button>
+          </div>
+        </li>
+      } @empty {
+        @if (!store.loading()) {
+          <li class="empty">
+            @if ((store.stats()?.total ?? 0) === 0) {
+              <p><strong>No receivers yet.</strong>
+                @if (store.stats()?.autoDiscovery) { The public receiver list loads shortly after launch. }
+                @else { Automatic discovery is off. Use Refresh to load the public receiver list once. }
+              </p>
+              @if (store.stats()?.lastSyncError; as err) { <p class="muted">{{ err }}</p> }
+            } @else {
+              <p>No receivers match these filters.</p>
+              <button type="button" class="btn btn--small" (click)="store.clearFilters()">Clear filters</button>
+            }
+          </li>
+        }
+      }
+    </ul>
+    @if (store.items().length > store.visibleItems().length) {
+      <button type="button" class="btn more" (click)="store.showMore()">Show more ({{ store.items().length - store.visibleItems().length }} left)</button>
+    }
+  </div>
+</div>

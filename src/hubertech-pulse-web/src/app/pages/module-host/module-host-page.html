@@ -1,0 +1,35 @@
+<div class="page-header">
+  <p class="eyebrow">Module</p>
+  <h1 tabindex="-1">{{ module().label }}</h1>
+  <p class="muted">{{ module().description }}</p>
+</div>
+
+<section aria-labelledby="module-status-heading" [attr.aria-busy]="state() === 'loading'">
+  <h2 id="module-status-heading" class="section-title">Status</h2>
+
+  @switch (state()) {
+    @case ('loading') {
+      <p class="muted">Loading {{ module().label }} status…</p>
+    }
+    @case ('error') {
+      <div class="card notice">
+        <h3>Status unavailable</h3>
+        <p class="muted">The dashboard API could not be reached.</p>
+        <button type="button" class="btn btn--primary" (click)="load()">Try again</button>
+      </div>
+    }
+    @default {
+      @if (summary(); as s) {
+        <app-module-summary-card [summary]="s" [showLink]="false" />
+      } @else {
+        <div class="card notice">
+          <h3>{{ module().label }} is not connected yet</h3>
+          <p class="muted">
+            This workspace will show live {{ module().label }} data as soon as the module registers with the API.
+          </p>
+          <a class="text-link" routerLink="/">Back to overview</a>
+        </div>
+      }
+    }
+  }
+</section>

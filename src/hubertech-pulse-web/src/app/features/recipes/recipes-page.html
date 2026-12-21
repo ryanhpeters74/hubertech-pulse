@@ -1,0 +1,190 @@
+@let s = store.stats();
+@let d = store.discovery();
+
+<div class="page-head">
+  <div>
+    <h1 tabindex="-1">Deep Recipes</h1>
+    <p class="muted">Clean recipes from small, independent sites, found automatically and ranked by how little is in the way: no ads, trackers or life stories.</p>
+  </div>
+  <div class="page-head__actions">
+    <button #manage type="button" class="btn" aria-haspopup="dialog" (click)="openDrawer(manage)">
+      Sources &amp; Health
+      @if (store.attentionCount(); as attention) { <span class="badge badge--error num">{{ attention }}<span class="visually-hidden"> need attention</span></span> }
+    </button>
+  </div>
+</div>
+
+@if (store.showRateLimitBanner()) {
+  <div class="banner">
+    <p class="banner__title"><span aria-hidden="true">⚠</span> Marginalia's shared public search key is busy (HTTP 503)</p>
+    <p>
+      The web search was skipped this time; refreshing your existing sources kept running. For reliable discovery, ask for a free
+      non-commercial API key at <a href="mailto:contact@marginalia-search.com">contact&#64;marginalia-search.com</a>, then set the
+      environment variable <code>DeepRecipes__Discovery__ApiKey</code> and restart Pulse.
+    </p>
+  </div>
+}
+
+<form class="discover" role="search" aria-labelledby="discover-heading" (submit)="discover($event)">
+  <h2 id="discover-heading" class="discover__title">Discover more</h2>
+  <div class="discover__row">
+    <div class="field discover__field">
+      <label for="discover-q">Keywords for a web search (optional)</label>
+      <input id="discover-q" class="input" type="search" autocomplete="off" maxlength="200" placeholder="e.g. dutch oven stew"
+        aria-describedby="discover-hint" [value]="discoverQuery()" (input)="onDiscoverInput($event)" />
+    </div>
+    @if (store.isDiscovering()) {
+      <button type="button" class="btn btn--danger" (click)="stopDiscovery()">Stop discovery</button>
+    } @else {
+      <button type="submit" class="btn btn--primary">Discover from Web</button>
+    }
+  </div>
+  <p id="discover-hint" class="hint">
+    @if (store.isDiscovering()) {
+      <span class="status-dot status-dot--pulse" aria-hidden="true"></span>
+      {{ d?.phase ?? 'Discovering' }}… New recipes appear here when the run finishes.
+    } @else {
+      Leave empty to run the next automatic search@if (d?.nextQuery; as next) {: “{{ next }}”}.
+      @if (d && d.autoDiscoveryEnabled && d.autoDiscoverOnStartup) {
+        Discovery also runs on its own every <span class="num">{{ d.discoveryIntervalHours }}</span> hours while Pulse is open.
+      }
+    }
+  </p>
+</form>
+
+<dl class="stats">
+  <div class="stat"><dt>Recipes</dt><dd class="num">{{ s ? s.totalRecipes : '—' }}</dd></div>
+  <div class="stat"><dt>Saved</dt><dd class="num">{{ s ? s.savedRecipes : '—' }}</dd></div>
+  <div class="stat"><dt>Active sources</dt><dd class="num">{{ s ? s.activeSeeds : '—' }}@if (s?.candidateSeeds) {<span class="stat__sub"> + {{ s?.candidateSeeds }} on trial</span>}</dd></div>
+  <div class="stat"><dt>Last discovery</dt><dd>
+    @if (d?.lastRunUtc; as last) { <time class="num" [attr.datetime]="last">{{ last | date: 'yyyy-MM-dd HH:mm' }}</time> } @else { <span class="num">Never</span> }
+  </dd></div>
+</dl>
+
+@if (store.crawls().length) {
+  <section class="crawls" aria-labelledby="crawls-heading">
+    <h2 id="crawls-heading" class="visually-hidden">Crawls in progress</h2>
+    @for (c of store.crawls(); track c.seedId) {
+      <div class="crawl">
+        <div class="crawl__text">
+          <p><strong>{{ c.cancelRequested ? 'Stopping' : 'Crawling' }} {{ c.seedName }}</strong></p>
+          <p class="num">{{ c.pagesProcessed }} of {{ c.pagesLimit }} pages · {{ c.inserted }} new · {{ c.updated }} updated · {{ c.skipped }} skipped@if (c.failed) { · {{ c.failed }} failed}</p>
+          <progress [max]="c.pagesLimit || 1" [value]="c.pagesProcessed" [attr.aria-label]="'Crawl progress for ' + c.seedName"></progress>
+        </div>
+        <button type="button" class="btn btn--danger" [disabled]="c.cancelRequested" (click)="stopCrawl(c.seedId, c.seedName)">
+          Stop crawl<span class="visually-hidden">: {{ c.seedName }}</span>
+        </button>
+      </div>
+    }
+  </section>
+}
+
+<div class="layout">
+  <form class="filters card" role="search" aria-labelledby="filters-heading" (submit)="$event.preventDefault()">
+    <h2 id="filters-heading">Filters</h2>
+
+    <app-ingredient-tokens label="Include ingredients" inputId="include-ingredients" placeholder="e.g. chickpeas"
+      [tokens]="filters().includeIngredients" (tokensChange)="patch({ includeIngredients: $event })" />
+    <app-ingredient-tokens label="Exclude ingredients" inputId="exclude-ingredients" placeholder="e.g. peanut"
+      [tokens]="filters().excludeIngredients" (tokensChange)="patch({ excludeIngredients: $event })" />
+
+    <div class="field">
+      <label for="recipes-time">Max total time</label>
+      <select id="recipes-time" class="input" (change)="onTime($event)">
+        @for (o of timeOptions; track o.label) { <option [value]="o.value ?? ''" [selected]="filters().maxTotalMinutes === o.value">{{ o.label }}</option> }
+      </select>
+    </div>
+
+    <div class="field">
+      <label for="recipes-score">Minimum anti-SEO score: <output for="recipes-score" class="num">{{ filters().minScore }}</output></label>
+      <input id="recipes-score" class="range" type="range" min="0" max="100" step="5" [value]="filters().minScore" (input)="onScore($event)" />
+    </div>
+
+    <label class="check"><input type="checkbox" [checked]="filters().jsonLdOnly" (change)="onCheck('jsonLdOnly', $event)" /> JSON-LD only</label>
+    <label class="check"><input type="checkbox" [checked]="filters().savedOnly" (change)="onCheck('savedOnly', $event)" /> Saved only</label>
+
+    <div class="field">
+      <label for="recipes-sort">Sort by</label>
+      <select id="recipes-sort" class="input" (change)="onSort($event)">
+        @for (key of sortKeys; track key) { <option [value]="key" [selected]="filters().sort === key">{{ sortLabels[key] }}</option> }
+      </select>
+    </div>
+
+    <button type="button" class="btn" [disabled]="!hasFilters()" (click)="resetFilters()">Reset filters</button>
+  </form>
+
+  <section class="results" aria-labelledby="recipes-results-heading" [attr.aria-busy]="loading()">
+    <div class="results__head">
+      <h2 id="recipes-results-heading" tabindex="-1">Recipes</h2>
+      @if (result(); as r) { <p class="muted num">{{ countText(r) }}</p> }
+    </div>
+    <div class="field results__search">
+      <label for="recipes-q">Search your recipes</label>
+      <input id="recipes-q" class="input" type="search" autocomplete="off" placeholder="Title, ingredient or site"
+        [value]="filters().q" (input)="onText($event)" />
+    </div>
+
+    @if (loadError()) {
+      <p class="form-error" role="alert">{{ loadError() }}</p>
+    } @else if (result(); as r) {
+      @if (r.total === 0) {
+        <div class="empty card">
+          @if (hasFilters()) {
+            <p>No recipes match these filters.</p>
+            <button type="button" class="btn" (click)="resetFilters()">Reset filters</button>
+          } @else if (store.isDiscovering()) {
+            <p>Looking for clean recipe sites. The first run can take a few minutes; recipes appear here when it finishes.</p>
+          } @else {
+            <p>No recipes yet. Press <strong>Discover from Web</strong> to search now, or add your own sources in Sources &amp; Health.</p>
+          }
+        </div>
+      }
+      <ol class="cards">
+        @for (recipe of r.items; track recipe.id) {
+          <li>
+            <article class="recipe" [attr.aria-labelledby]="'recipe-' + recipe.id">
+              <div class="recipe__head">
+                <h3 [id]="'recipe-' + recipe.id">{{ recipe.title }}</h3>
+                <span class="pill score num">Anti-SEO {{ recipe.antiSeoScore | number: '1.0-0' }}</span>
+              </div>
+              <p class="recipe__meta">
+                <span>{{ recipe.sourceDomain }}</span>
+                <span class="num">{{ recipe.totalMinutes ? recipe.totalMinutes + ' min' : 'Time not listed' }}</span>
+                <span class="num">{{ recipe.ingredientCount }} ingredients · {{ recipe.instructionCount }} steps</span>
+              </p>
+              <ul class="recipe__chips" aria-label="Page signals">
+                <li class="badge" [class]="recipe.hasStructuredJsonLd ? 'badge--ok' : 'badge--neutral'">{{ recipe.hasStructuredJsonLd ? 'JSON-LD' : 'Heuristic' }}</li>
+                <li class="pill num">{{ recipe.scriptTagCount }} {{ recipe.scriptTagCount === 1 ? 'script' : 'scripts' }}</li>
+                <li class="pill num" [class.pill--warn]="recipe.trackerHeuristicHits > 0">{{ recipe.trackerHeuristicHits }} {{ recipe.trackerHeuristicHits === 1 ? 'tracker' : 'trackers' }}</li>
+              </ul>
+              <div class="recipe__actions">
+                <button #cook type="button" class="btn btn--primary btn--small" [id]="'cook-' + recipe.id" aria-haspopup="dialog" (click)="openCook(recipe, cook)">
+                  Open cook mode<span class="visually-hidden">: {{ recipe.title }}</span>
+                </button>
+                <button type="button" class="btn btn--small" [attr.aria-pressed]="recipe.isSaved" (click)="toggleSaved(recipe)">
+                  {{ recipe.isSaved ? 'Saved' : 'Save' }}<span class="visually-hidden">: {{ recipe.title }}</span>
+                </button>
+                <a class="btn btn--small" [href]="recipe.canonicalUrl" target="_blank" rel="noopener noreferrer">
+                  Source<span class="visually-hidden">: {{ recipe.title }} on {{ recipe.sourceDomain }} (opens in a new tab)</span>
+                </a>
+              </div>
+            </article>
+          </li>
+        }
+      </ol>
+
+      @if (r.totalPages > 1) {
+        <nav class="pager" aria-label="Recipe pages">
+          <button type="button" class="btn" [disabled]="r.page <= 1" (click)="goToPage(r.page - 1)">Previous<span class="visually-hidden"> page</span></button>
+          <span class="num">Page {{ r.page }} of {{ r.totalPages }}</span>
+          <button type="button" class="btn" [disabled]="r.page >= r.totalPages" (click)="goToPage(r.page + 1)">Next<span class="visually-hidden"> page</span></button>
+        </nav>
+      }
+    } @else {
+      <p class="muted">Loading recipes…</p>
+    }
+  </section>
+</div>
+
+<app-manage-seeds-drawer />
+<app-cook-mode (closed)="onCookClosed()" (savedChange)="onSavedChange($event)" />

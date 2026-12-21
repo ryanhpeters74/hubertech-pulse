@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <title>Hubertech Pulse</title>
+  <base href="/">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Hubertech Pulse: a modular dashboard for every connected workspace.">
+  <meta name="color-scheme" content="dark light">
+  <link rel="icon" type="image/x-icon" href="favicon.ico">
+  <script>
+    // Apply the theme before first paint to avoid a flash. Mirrors ThemeService.
+    (function () {
+      var theme;
+      try { theme = localStorage.getItem('hubertech-pulse.theme'); } catch (e) {}
+      if (theme !== 'dark' && theme !== 'light') {
+        theme = window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+      }
+      document.documentElement.setAttribute('data-theme', theme);
+    })();
+  </script>
+</head>
+<body>
+  <app-root></app-root>
+  <noscript>Hubertech Pulse requires JavaScript to run.</noscript>
+</body>
+</html>

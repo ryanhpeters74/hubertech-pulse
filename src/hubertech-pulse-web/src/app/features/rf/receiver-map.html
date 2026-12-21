@@ -1,0 +1,65 @@
+<div class="map-shell">
+  <div class="map-tools" role="group" aria-label="Map view">
+    <button type="button" class="tool" (click)="zoomBy(1.6)" [disabled]="engine() !== 'svg' || zoom() >= 8" aria-label="Zoom in">+</button>
+    <button type="button" class="tool" (click)="zoomBy(0.625)" [disabled]="engine() !== 'svg' || zoom() <= 1" aria-label="Zoom out">−</button>
+    <button type="button" class="tool tool--text" (click)="resetView()" [disabled]="engine() !== 'svg' || zoom() === 1">Reset</button>
+  </div>
+
+  @if (styleUrl()) {
+    <div #gl class="gl" [class.gl--hidden]="engine() !== 'maplibre'" role="img" aria-label="Interactive receiver map. Every pin is also in the receiver list."></div>
+  }
+
+  @if (engine() !== 'maplibre') {
+    <svg #svg class="world" [attr.viewBox]="viewBox()" role="img" aria-labelledby="rx-map-title rx-map-desc" focusable="false"
+      preserveAspectRatio="xMidYMid meet"
+      (wheel)="onWheel($event)" (pointerdown)="onPointerDown($event)" (pointermove)="onPointerMove($event, svg)"
+      (pointerup)="onPointerUp($event)" (pointercancel)="onPointerUp($event)" (mouseover)="onPinHover($event)" (mouseleave)="hover.emit(null)">
+      <title id="rx-map-title">World map of public web receivers</title>
+      <desc id="rx-map-desc">{{ description() }}</desc>
+      <rect class="sea" x="0" y="0" width="360" height="180" />
+      @for (lat of lats; track lat) { <line class="grid" [class.grid--major]="lat === 0" x1="0" x2="360" [attr.y1]="90 - lat" [attr.y2]="90 - lat" /> }
+      @for (lon of lons; track lon) { <line class="grid" [class.grid--major]="lon === 0" y1="0" y2="180" [attr.x1]="lon + 180" [attr.x2]="lon + 180" /> }
+      @if (homePin(); as h) { <rect class="home" [attr.x]="h.x - pinRadius()" [attr.y]="h.y - pinRadius()" [attr.width]="pinRadius() * 2" [attr.height]="pinRadius() * 2" /> }
+      @for (p of orderedPins(); track p.id) {
+        <circle class="pin" [attr.data-id]="p.id" [class]="'pin pin--' + p.status"
+          [class.pin--selected]="p.id === selectedId()" [class.pin--hovered]="p.id === hoveredId()"
+          [attr.cx]="p.x" [attr.cy]="p.y" [attr.r]="p.id === selectedId() || p.id === hoveredId() ? pinRadius() * 1.9 : pinRadius()">
+          <title>{{ p.name }}: {{ statusLabels[p.status] }}</title>
+        </circle>
+      }
+    </svg>
+  }
+  @if (engine() === 'loading') { <p class="map-note" role="status">Loading the map…</p> }
+</div>
+
+<ul class="legend" aria-hidden="true">
+  <li><span class="dot dot--open"></span>Online, slots open</li>
+  <li><span class="dot dot--full"></span>Online, full</li>
+  <li><span class="dot dot--offline"></span>Offline</li>
+  @if (home()) { <li><span class="dot dot--home"></span>Home</li> }
+</ul>
+@if (notice()) { <p class="map-note" role="status">{{ notice() }}</p> }
+
+<details class="pin-table">
+  <summary>Map pins as a table ({{ pins().length }})</summary>
+  <div class="table-wrap" role="region" aria-label="Map pins" tabindex="0">
+    <table class="data-table">
+      <caption class="visually-hidden">Receivers shown on the map</caption>
+      <thead><tr>
+        <th scope="col">Receiver</th><th scope="col">Status</th><th scope="col">Grid</th>
+        <th scope="col" class="num">Latitude</th><th scope="col" class="num">Longitude</th>
+      </tr></thead>
+      <tbody>
+        @for (p of pins(); track p.id) {
+          <tr>
+            <th scope="row"><button type="button" class="linklike" (click)="pick.emit(p.id)">{{ p.name }}</button></th>
+            <td>{{ statusLabels[p.status] }}</td><td class="mono">{{ p.grid ?? '—' }}</td>
+            <td class="num">{{ p.lat.toFixed(2) }}</td><td class="num">{{ p.lon.toFixed(2) }}</td>
+          </tr>
+        } @empty {
+          <tr><td colspan="5" class="muted">No receivers with a location match the filters.</td></tr>
+        }
+      </tbody>
+    </table>
+  </div>
+</details>

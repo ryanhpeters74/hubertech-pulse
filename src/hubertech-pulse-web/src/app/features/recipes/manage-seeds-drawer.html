@@ -1,0 +1,220 @@
+@let stats = store.stats();
+@let d = store.discovery();
+
+<dialog #dialog class="drawer" aria-labelledby="seeds-heading" (close)="onClose()" (click)="onDialogClick($event)">
+  <div class="drawer__panel">
+    <div class="drawer__head">
+      <h2 id="seeds-heading" tabindex="-1">Sources &amp; Health</h2>
+      <button type="button" class="btn" (click)="close()">Close<span class="visually-hidden"> sources and health</span></button>
+    </div>
+
+    <section class="card stack" aria-labelledby="auto-heading">
+      <h3 id="auto-heading">How sources are found</h3>
+      @if (d) {
+        @if (!d.autoDiscoveryEnabled) {
+          <p class="hint">Background discovery and re-crawling are switched off (<code>AutoDiscovery:Enabled</code>). Discover from Web and Crawl now still work.</p>
+        } @else {
+          <p class="hint">
+            @if (d.autoDiscoverOnStartup) {
+              Web discovery runs on launch and every <span class="num">{{ d.discoveryIntervalHours }}</span> hours, rotating through
+              <span class="num">{{ d.queryCount }}</span> searches on Marginalia, an independent search engine for small sites.
+            } @else {
+              Web discovery runs only when you press Discover from Web (<code>DeepRecipes:AutoDiscoverOnStartup</code> is off).
+            }
+            @if (d.crawlIntervalHours > 0) {
+              Active feeds and sitemaps are re-checked every <span class="num">{{ d.crawlIntervalHours }}</span> hours; moved feeds heal themselves.
+            }
+          </p>
+        }
+        <p class="hint">
+          New sites start as candidates and become active only when a recipe passes the anti-SEO bar. Bloated or tracker-heavy
+          sites are quarantined automatically unless you pin them.
+          @if (d.linkGraphEnabled) { Very clean pages also suggest the sites they link to. }
+        </p>
+        @if (d.usesPublicKey) {
+          <p class="hint">Searches use Marginalia's shared <code>public</code> key, which is often busy. A free non-commercial key from contact&#64;marginalia-search.com goes in <code>DeepRecipes__Discovery__ApiKey</code>.</p>
+        }
+      }
+      <p class="hint">Every fetch honours robots.txt and waits 2 seconds between requests to the same site.</p>
+    </section>
+
+    <section aria-labelledby="seed-list-heading">
+      <h3 id="seed-list-heading" tabindex="-1">Sources <span class="muted num">({{ store.seeds().length }})</span></h3>
+
+      <fieldset class="plain state-filter">
+        <legend class="visually-hidden">Show sources by state</legend>
+        <div class="chip-row">
+          <button type="button" class="chip" [attr.aria-pressed]="stateFilter() === ''" (click)="stateFilter.set('')">
+            All <span class="chip__count">{{ store.seeds().length }}</span>
+          </button>
+          @for (state of states; track state) {
+            @if (stateCounts()[state]; as count) {
+              <button type="button" class="chip" [attr.aria-pressed]="stateFilter() === state" (click)="stateFilter.set(state)">
+                {{ stateLabels[state] }} <span class="chip__count">{{ count }}</span>
+              </button>
+            }
+          }
+        </div>
+      </fieldset>
+
+      @if (store.seeds().length === 0) {
+        <p class="muted">No sources yet. Discover from Web finds them, or add one below.</p>
+      } @else {
+        <div class="table-scroll" role="region" aria-labelledby="health-caption" tabindex="0">
+          <table class="health">
+            <caption id="health-caption" class="visually-hidden">{{ captionText() }}</caption>
+            <thead>
+              <tr>
+                <th scope="col">Source</th>
+                <th scope="col">State</th>
+                <th scope="col" class="num-col">Recipes</th>
+                <th scope="col" class="num-col">Avg score</th>
+                <th scope="col">Last success</th>
+                <th scope="col">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (seed of visibleSeeds(); track seed.id) {
+                <tr [class.is-muted]="!seed.isEnabled || seed.state === 'Retired'">
+                  <th scope="row" class="health__source">
+                    <span class="health__name">{{ seed.name }}</span>
+                    <span class="health__meta">{{ kinds[seed.kind] }} · {{ viaLabel(seed) }}</span>
+                    <span class="health__url mono">{{ seed.url }}</span>
+                    @if (seed.lastError) {
+                      <span class="health__error"><span aria-hidden="true">⚠</span> {{ seed.lastError }}</span>
+                    }
+                    <details class="health__settings">
+                      <summary>Settings<span class="visually-hidden"> for {{ seed.name }}</span></summary>
+                      <div class="health__settings-body">
+                        <label class="check"><input type="checkbox" [checked]="seed.isEnabled" (change)="toggleEnabled(seed, $event)" /> Enabled<span class="visually-hidden">: {{ seed.name }}</span></label>
+                        <form class="seed__pages" (submit)="saveMaxPages(seed, $event)">
+                          <label [for]="'pages-' + seed.id">Max pages per crawl<span class="visually-hidden"> for {{ seed.name }}</span></label>
+                          <input [id]="'pages-' + seed.id" class="input num" type="number" min="1" [max]="maxCap" step="1"
+                            [value]="seed.maxPagesPerCrawl" (input)="setPagesDraft(seed, $event)"
+                            [attr.aria-invalid]="!!pageErrors()[seed.id]" [attr.aria-describedby]="pageErrors()[seed.id] ? 'pages-error-' + seed.id : null" />
+                          <button type="submit" class="btn btn--small">Save<span class="visually-hidden"> max pages for {{ seed.name }}</span></button>
+                          @if (pageErrors()[seed.id]) { <p class="field-error" [id]="'pages-error-' + seed.id">{{ pageErrors()[seed.id] }}</p> }
+                        </form>
+                      </div>
+                    </details>
+                  </th>
+                  <td>
+                    <span [class]="'badge badge--' + (seed.isCrawling ? 'warning' : stateTones[seed.state])" [title]="stateHelp[seed.state]">
+                      <span class="status-dot" aria-hidden="true"></span>{{ seed.isCrawling ? 'Crawling' : stateLabels[seed.state] }}
+                    </span>
+                    @if (seed.userPinned) { <span class="health__pinned"><span aria-hidden="true">📌</span> Pinned</span> }
+                    @if (!seed.isEnabled) { <span class="health__pinned">Disabled</span> }
+                    @if (seed.consecutiveFailures) {
+                      <span class="health__fails num">{{ seed.consecutiveFailures }} failed in a row@if (seed.lastHttpStatus) { (HTTP {{ seed.lastHttpStatus }})}</span>
+                    }
+                  </td>
+                  <td class="num num-col">{{ seed.recipeCount }}</td>
+                  <td class="num num-col">{{ seed.recipeCount ? (seed.avgAntiSeoScore | number: '1.0-0') : '—' }}</td>
+                  <td>
+                    @if (seed.lastSuccessUtc) { <time class="num" [attr.datetime]="seed.lastSuccessUtc">{{ seed.lastSuccessUtc | date: 'yyyy-MM-dd HH:mm' }}</time> } @else { Never }
+                  </td>
+                  <td>
+                    <div class="health__actions">
+                      <button type="button" class="btn btn--small" [attr.aria-pressed]="seed.userPinned" (click)="togglePin(seed)">
+                        {{ seed.userPinned ? 'Pinned' : 'Pin' }}<span class="visually-hidden">: {{ seed.name }}</span>
+                      </button>
+                      @if (seed.isCrawling) {
+                        <button type="button" class="btn btn--small btn--danger" (click)="stop(seed)">Stop<span class="visually-hidden"> crawling {{ seed.name }}</span></button>
+                      } @else {
+                        <button type="button" class="btn btn--small" (click)="crawl(seed)">Crawl now<span class="visually-hidden">: {{ seed.name }}</span></button>
+                      }
+                      @if (seed.state === 'Quarantined' || seed.state === 'Retired' || seed.state === 'Stale') {
+                        <button type="button" class="btn btn--small" (click)="setState(seed, 'Active')">Reinstate<span class="visually-hidden">: {{ seed.name }}</span></button>
+                      } @else {
+                        <button type="button" class="btn btn--small" (click)="setState(seed, 'Quarantined')">Quarantine<span class="visually-hidden">: {{ seed.name }}</span></button>
+                      }
+                      <button type="button" class="btn btn--small btn--danger" (click)="remove(seed)" (blur)="confirmingDelete() === seed.id && confirmingDelete.set(null)">
+                        {{ confirmingDelete() === seed.id ? 'Confirm delete' : 'Delete' }}<span class="visually-hidden">: {{ seed.name }}</span>
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    </section>
+
+    <details class="card add-wrap" [open]="addOpen()" (toggle)="onAddToggle($event)">
+      <summary class="add-wrap__summary">Add a source manually</summary>
+      <form class="stack" aria-label="Add a source" novalidate (submit)="add($event)">
+        @if (formError()) { <p id="seed-form-error" class="form-error" role="alert" tabindex="-1">{{ formError() }}</p> }
+
+        <div class="field">
+          <label for="seed-name">Name</label>
+          <input id="seed-name" class="input" maxlength="200" required [value]="form().name" (input)="setField('name', $event)"
+            [attr.aria-invalid]="!!errors()['name']" [attr.aria-describedby]="describedBy('name')" />
+          @if (errors()['name']) { <p id="seed-name-error" class="field-error">{{ errors()['name'] }}</p> }
+        </div>
+
+        <div class="field">
+          <label for="seed-url">URL</label>
+          <input id="seed-url" class="input" type="url" inputmode="url" required spellcheck="false" placeholder="https://"
+            [value]="form().url" (input)="setField('url', $event)"
+            [attr.aria-invalid]="!!errors()['url']" [attr.aria-describedby]="describedBy('url', 'seed-url-hint')" />
+          <p id="seed-url-hint" class="hint">A feed, an XML sitemap, or one recipe page. Public http(s) addresses only.</p>
+          @if (errors()['url']) { <p id="seed-url-error" class="field-error">{{ errors()['url'] }}</p> }
+        </div>
+
+        <div class="row">
+          <div class="field">
+            <label for="seed-kind">Type</label>
+            <select id="seed-kind" class="input" [value]="form().kind" (change)="setField('kind', $event)"
+              [attr.aria-invalid]="!!errors()['kind']" [attr.aria-describedby]="describedBy('kind')">
+              @for (kind of kindKeys; track kind) { <option [value]="kind">{{ kinds[kind] }}</option> }
+            </select>
+            @if (errors()['kind']) { <p id="seed-kind-error" class="field-error">{{ errors()['kind'] }}</p> }
+          </div>
+          <div class="field">
+            <label for="seed-maxPagesPerCrawl">Max pages per crawl</label>
+            <input id="seed-maxPagesPerCrawl" class="input num" type="number" min="1" [max]="maxCap" step="1"
+              [value]="form().maxPagesPerCrawl" (input)="setField('maxPagesPerCrawl', $event)"
+              [attr.aria-invalid]="!!errors()['maxPagesPerCrawl']" [attr.aria-describedby]="describedBy('maxPagesPerCrawl', 'seed-pages-hint')" />
+            <p id="seed-pages-hint" class="hint">1 to {{ maxCap }}.</p>
+            @if (errors()['maxPagesPerCrawl']) { <p id="seed-maxPagesPerCrawl-error" class="field-error">{{ errors()['maxPagesPerCrawl'] }}</p> }
+          </div>
+        </div>
+
+        <div><button type="submit" class="btn btn--primary" [disabled]="adding()">{{ adding() ? 'Adding…' : 'Add source' }}</button></div>
+      </form>
+    </details>
+
+    <details class="card add-wrap">
+      <summary class="add-wrap__summary">Import OPML</summary>
+      <form class="stack" aria-label="Import OPML" (submit)="importOpml($event)">
+        <div class="field">
+          <label for="opml-file">OPML file</label>
+          <input #opmlFile id="opml-file" class="input" type="file" accept=".opml,.xml,text/xml,application/xml,text/x-opml"
+            aria-describedby="opml-hint" [attr.aria-invalid]="!!importError()" />
+          <p id="opml-hint" class="hint">Feeds (xmlUrl) become RSS sources; page-only entries (htmlUrl) become single-page sources. Up to 1 MB.</p>
+        </div>
+        @if (importError()) { <p class="form-error" role="alert">{{ importError() }}</p> }
+        @if (importResult(); as r) {
+          <div class="import-result">
+            <p><span class="num">{{ r.added }}</span> added, <span class="num">{{ r.skipped }}</span> already present, <span class="num">{{ r.rejected }}</span> rejected.</p>
+            @if (r.rejections.length) {
+              <ul>
+                @for (x of r.rejections; track $index) { <li><span class="mono">{{ x.url }}</span>: {{ x.reason }}</li> }
+              </ul>
+            }
+          </div>
+        }
+        <div><button type="submit" class="btn" [disabled]="importing()">{{ importing() ? 'Importing…' : 'Import' }}</button></div>
+      </form>
+    </details>
+
+    <section class="card stack" aria-labelledby="maintenance-heading">
+      <h3 id="maintenance-heading">Maintenance</h3>
+      <p class="hint">Scores are recalculated after every crawl and discovery run. Recalculate by hand after changing ranking weights.
+        @if (stats?.lastCrawlUtc; as last) { Last crawl: <time class="num" [attr.datetime]="last">{{ last | date: 'yyyy-MM-dd HH:mm' }}</time>. }
+      </p>
+      <div><button type="button" class="btn" [disabled]="recalculating()" (click)="recalculate()">{{ recalculating() ? 'Recalculating…' : 'Recalculate scores' }}</button></div>
+    </section>
+  </div>
+</dialog>

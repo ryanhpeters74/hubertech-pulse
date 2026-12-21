@@ -1,0 +1,216 @@
+@let config = store.config();
+@let f = filters();
+
+<div class="toolbar" role="search" aria-label="Filter Autodesk feed">
+  <div class="toolbar__row">
+    <div class="field toolbar__search">
+      <label for="autodesk-q">Search</label>
+      <input id="autodesk-q" class="input" type="search" autocomplete="off" spellcheck="false"
+        placeholder="e.g. FilteredElementCollector, AcDb, C#" [value]="searchText()" (input)="onSearch($event)" />
+    </div>
+    <div class="field">
+      <label for="autodesk-source">Source</label>
+      <select id="autodesk-source" class="input" [value]="f.sourceId" (change)="setSource($event)">
+        <option value="">All sources</option>
+        @for (source of selectableSources(); track source.id) {
+          <option [value]="source.id">{{ source.name }}</option>
+        }
+      </select>
+    </div>
+    <div class="field">
+      <label for="autodesk-sort">Sort</label>
+      <select id="autodesk-sort" class="input" [value]="f.sort" (change)="setSort($event)">
+        <option value="newest">Newest first</option>
+        <option value="oldest">Oldest first</option>
+        <option value="source">By source</option>
+      </select>
+    </div>
+  </div>
+
+  <div class="facet-pair">
+    <fieldset class="plain facet">
+      <legend>Channel</legend>
+      <div class="chip-row">
+        @for (channel of channels; track channel.id) {
+          <button type="button" class="chip" [attr.aria-pressed]="f.channel === channel.id" (click)="setChannel(channel.id)">{{ channel.label }}</button>
+        }
+      </div>
+    </fieldset>
+
+    <fieldset class="plain facet">
+      <legend>Show</legend>
+      <div class="chip-row">
+        <button type="button" class="chip" [attr.aria-pressed]="f.unreadOnly" (click)="toggleFlag('unreadOnly')">
+          Unread
+          @if (store.stats(); as st) { <span class="chip__count">{{ st.unread }}</span> }
+        </button>
+        <button type="button" class="chip" [attr.aria-pressed]="f.bookmarkedOnly" (click)="toggleFlag('bookmarkedOnly')">
+          Bookmarked
+          @if (store.stats(); as st) { <span class="chip__count">{{ st.bookmarked }}</span> }
+        </button>
+      </div>
+    </fieldset>
+  </div>
+
+  @if (config) {
+    <fieldset class="plain facet">
+      <legend>Product</legend>
+      <div class="chip-row">
+        <button type="button" class="chip" [attr.aria-pressed]="f.products.length === 0" (click)="toggleFacet('products', null)">All</button>
+        @for (product of config.products; track product) {
+          <button type="button" class="chip" [attr.aria-pressed]="isSelected('products', product)" (click)="toggleFacet('products', product)">
+            {{ product }}
+            @if (productUnread().get(product); as unread) {
+              <span class="chip__count">{{ unread }}<span class="visually-hidden"> unread</span></span>
+            }
+          </button>
+        }
+      </div>
+    </fieldset>
+
+    <fieldset class="plain facet">
+      <legend>Release version</legend>
+      <div class="chip-row">
+        <button type="button" class="chip" [attr.aria-pressed]="f.versions.length === 0" (click)="toggleFacet('versions', null)">All</button>
+        @for (version of config.versions; track version) {
+          <button type="button" class="chip" [attr.aria-pressed]="isSelected('versions', version)" (click)="toggleFacet('versions', version)">{{ version }}</button>
+        }
+      </div>
+    </fieldset>
+
+    <details class="facet topics" [open]="f.tags.length > 0">
+      <summary>Topics @if (f.tags.length) { <span class="num">({{ f.tags.length }} selected)</span> }</summary>
+      <fieldset class="plain">
+        <legend class="visually-hidden">Topic</legend>
+        <div class="chip-row">
+          <button type="button" class="chip" [attr.aria-pressed]="f.tags.length === 0" (click)="toggleFacet('tags', null)">All</button>
+          @for (topic of config.topicKeywords; track topic) {
+            <button type="button" class="chip" [attr.aria-pressed]="isSelected('tags', topic)" (click)="toggleFacet('tags', topic)">{{ topic }}</button>
+          }
+        </div>
+      </fieldset>
+    </details>
+  } @else if (store.configError()) {
+    <p class="form-error">Filter options could not be loaded from the API.</p>
+  }
+
+  <div class="toolbar__row toolbar__row--end">
+    @if (hasFilters()) {
+      <button type="button" class="btn btn--small" (click)="clearFilters()">Clear filters</button>
+    }
+    <button type="button" class="btn btn--small toolbar__mark" [disabled]="markingAll() || !page()?.total" (click)="markFilteredRead()">
+      Mark filtered read
+    </button>
+  </div>
+</div>
+
+<div class="results-head">
+  <h2 id="autodesk-results-heading" tabindex="-1">Feed items
+    @if (rangeLabel()) { <span class="muted num results-range">{{ rangeLabel() }}</span> }
+  </h2>
+  <div class="shortcuts">
+    <label class="check"><input type="checkbox" [checked]="shortcutsEnabled()" (change)="setShortcuts($event)" aria-describedby="autodesk-shortcut-help" /> Keyboard shortcuts</label>
+    <p id="autodesk-shortcut-help" class="hint">
+      <kbd>j</kbd>/<kbd>k</kbd> next/previous · <kbd>m</kbd> read · <kbd>b</kbd> bookmark · <kbd>o</kbd> open
+    </p>
+  </div>
+</div>
+
+<div [attr.aria-busy]="state() === 'loading'">
+  @switch (state()) {
+    @case ('error') {
+      <div class="card notice">
+        <p>{{ loadError() }}</p>
+        <button type="button" class="btn" (click)="store.invalidate()">Try again</button>
+      </div>
+    }
+    @default {
+      @if (state() === 'loading' && !page()) {
+        <p class="muted">Loading items…</p>
+      } @else if (items().length === 0) {
+        <div class="card notice">
+          @if (store.sources().length === 0) {
+            <h3>No sources yet</h3>
+            <p class="muted">Run discovery to find Autodesk blogs, GitHub releases and Stack Overflow questions, or add a feed by hand.</p>
+            <button #addFirst type="button" class="btn btn--primary" (click)="manageFeeds.emit(addFirst)">Sources &amp; Health</button>
+          } @else if (hasFilters()) {
+            <h3>No items match these filters</h3>
+            <button type="button" class="btn" (click)="clearFilters()">Clear filters</button>
+          } @else {
+            <h3>No items yet</h3>
+            @if (store.activity()?.isRunning) {
+              <p class="muted">Background sync is running; items appear here when it finishes.</p>
+            } @else {
+              <p class="muted">Run Sync all to fetch the latest posts from your sources.</p>
+            }
+          }
+        </div>
+      } @else {
+        <ol class="items" aria-labelledby="autodesk-results-heading">
+          @for (item of items(); track item.id; let i = $index) {
+            <li>
+              <article class="item" [class.item--qa]="item.channel === 'stackoverflow'" [class.is-unread]="!item.isRead" [class.is-active]="i === activeIndex()"
+                [attr.aria-labelledby]="linkId(item)" (focusin)="activeIndex.set(i)">
+                <h3 class="item__title">
+                  @if (!item.isRead) { <span class="unread-dot" aria-hidden="true"></span> }
+                  <a [id]="linkId(item)" [href]="item.url" target="_blank" rel="noopener noreferrer" (click)="onOpened(item)">
+                    @if (!item.isRead) { <span class="visually-hidden">Unread: </span> }{{ item.title }}<span class="visually-hidden"> (opens in a new tab)</span>
+                  </a>
+                </h3>
+                <p class="item__meta">
+                  @let channel = channelLabel(item.channel);
+                  @if (!item.sourceName.startsWith(channel)) {
+                    <span class="item__channel">{{ channel }}</span>
+                    <span aria-hidden="true">·</span>
+                  }
+                  <span [class.item__channel]="item.sourceName.startsWith(channel)">{{ item.sourceName }}</span>
+                  @if (item.author) { <span aria-hidden="true">·</span> <span>{{ item.author }}</span> }
+                  <span aria-hidden="true">·</span>
+                  <time class="num" [attr.datetime]="item.publishedUtc ?? item.fetchedUtc">{{ (item.publishedUtc ?? item.fetchedUtc) | date: 'yyyy-MM-dd HH:mm' }}</time>
+                </p>
+                @if (item.channel === 'stackoverflow') {
+                  <ul class="qa" aria-label="Question stats">
+                    <li class="qa__stat"><span class="num">{{ item.scoreOrVotes ?? 0 }}</span> {{ plural(item.scoreOrVotes ?? 0, 'vote', 'votes') }}</li>
+                    <li class="qa__stat" [class.qa__stat--none]="!item.answerCount"><span class="num">{{ item.answerCount ?? 0 }}</span> {{ plural(item.answerCount ?? 0, 'answer', 'answers') }}</li>
+                    @if (item.isAnswered) {
+                      <li class="badge badge--ok"><span aria-hidden="true">✓</span> Answered</li>
+                    } @else {
+                      <li class="badge badge--neutral">Unanswered</li>
+                    }
+                  </ul>
+                }
+                <ul class="item__labels" aria-label="Labels">
+                  @for (product of item.products; track product) { <li class="badge badge--product">{{ product }}</li> }
+                  @for (version of item.versions; track version) { <li class="pill num">{{ version }}</li> }
+                  @for (tag of item.tags; track tag) { <li class="pill">#{{ tag }}</li> }
+                </ul>
+                @if (item.summary) { <p class="item__summary">{{ item.summary }}</p> }
+                <div class="item__actions">
+                  <button type="button" class="btn btn--small" (click)="toggleRead(item)">
+                    {{ item.isRead ? 'Mark unread' : 'Mark read' }}<span class="visually-hidden">: {{ item.title }}</span>
+                  </button>
+                  <button type="button" class="btn btn--small" [attr.aria-pressed]="item.isBookmarked" (click)="toggleBookmark(item)">
+                    <span aria-hidden="true">{{ item.isBookmarked ? '★' : '☆' }}</span> Bookmark<span class="visually-hidden">: {{ item.title }}</span>
+                  </button>
+                  <button type="button" class="btn btn--small" (click)="saveSnippet(item)">
+                    Save snippet<span class="visually-hidden">: {{ item.title }}</span>
+                  </button>
+                </div>
+              </article>
+            </li>
+          }
+        </ol>
+
+        @if (page(); as p) {
+          @if (p.totalPages > 1) {
+            <nav class="pager" aria-label="Feed pages">
+              <button type="button" class="btn" [disabled]="p.page <= 1" (click)="goToPage(p.page - 1)">Previous<span class="visually-hidden"> page</span></button>
+              <span class="num">Page {{ p.page }} of {{ p.totalPages }}</span>
+              <button type="button" class="btn" [disabled]="p.page >= p.totalPages" (click)="goToPage(p.page + 1)">Next<span class="visually-hidden"> page</span></button>
+            </nav>
+          }
+        }
+      }
+    }
+  }
+</div>

@@ -1,0 +1,175 @@
+:host {
+  display: block;
+}
+
+.page-header {
+  display: grid;
+  gap: var(--space-2);
+  margin-bottom: var(--space-6);
+}
+
+.overview-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 20rem;
+  align-items: start;
+  gap: var(--space-5);
+}
+
+.overview-layout > * {
+  min-width: 0;
+}
+
+.section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+}
+
+.section-head__action {
+  margin-left: auto;
+}
+
+/*
+ * Module grid: equal columns sized by the width of the modules area itself (not the
+ * viewport), so the cards stay balanced whether or not System status sits beside them.
+ * One column on narrow screens, two from 34rem, three from 50rem (the modules area is
+ * about 55rem wide on a 1280px desktop).
+ */
+.modules {
+  min-width: 0;
+}
+
+/* The size container sits on a wrapper: containment on .modules would stop it being a subgrid. */
+.modules__body {
+  container: modules / inline-size;
+  min-width: 0;
+}
+
+.bento {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bento > li {
+  min-width: 0;
+}
+
+@container modules (min-width: 34rem) {
+  .bento {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container modules (min-width: 50rem) {
+  .bento {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.empty-state {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-3);
+  border-style: dashed;
+  border-color: var(--color-border-strong);
+}
+
+.quick-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-5);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.text-link {
+  font-weight: 600;
+  border-radius: var(--radius-sm);
+}
+
+.status {
+  display: grid;
+  gap: var(--space-4);
+  position: sticky;
+  top: calc(var(--header-height) + var(--space-4));
+}
+
+.status__list {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+}
+
+.status__list > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--color-hairline);
+}
+
+.status__list dt {
+  color: var(--color-text-muted);
+  font-size: 0.875rem;
+}
+
+.status__list dd {
+  margin: 0;
+  font-size: 0.875rem;
+  text-align: right;
+}
+
+.text-success {
+  color: var(--color-success);
+}
+
+.text-danger {
+  color: var(--color-danger-text);
+}
+
+/*
+ * Two-column layout: the modules section spans both rows and shares them through a
+ * subgrid, so row 1 is its heading bar and row 2 starts the cards. System status sits
+ * in row 2, which puts its top edge level with the top of the module cards.
+ */
+@media (min-width: 64rem) {
+  .overview-layout {
+    grid-template-rows: auto auto;
+    row-gap: var(--space-4);
+  }
+
+  .modules {
+    display: grid;
+    grid-row: 1 / span 2;
+    grid-template-rows: subgrid;
+    align-content: start;
+  }
+
+  .modules > .section-head {
+    margin-bottom: 0;
+  }
+
+  .status {
+    grid-column: 2;
+    grid-row: 2;
+  }
+}
+
+@media (max-width: 63.98rem) {
+  .overview-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .status {
+    position: static;
+  }
+}

@@ -1,0 +1,103 @@
+<div class="page-header">
+  <h1 tabindex="-1">Overview</h1>
+  <p class="muted">Live status of every module connected to Hubertech Pulse.</p>
+</div>
+
+<app-activity-strip />
+
+<div class="overview-layout">
+  <section class="modules" aria-labelledby="modules-heading" [attr.aria-busy]="summaryState() === 'loading'">
+    <div class="section-head">
+      <h2 id="modules-heading">Modules</h2>
+      @if (summaryState() === 'ready') {
+        <span class="badge badge--neutral"><span class="num">{{ modules().length }}</span>&nbsp;connected</span>
+      }
+      <button type="button" class="btn section-head__action" (click)="loadSummary(true)">Sync<span class="visually-hidden"> modules</span></button>
+    </div>
+
+    <div class="modules__body">
+      @switch (summaryState()) {
+        @case ('loading') {
+          <p class="muted">Loading module summaries…</p>
+        }
+        @case ('error') {
+          <div class="card empty-state">
+            <h3>Module summaries are unavailable</h3>
+            <p class="muted">The dashboard API could not be reached. Check that the API is running, then try again.</p>
+            <button type="button" class="btn btn--primary" (click)="loadSummary(true)">Try again</button>
+          </div>
+        }
+        @default {
+          @if (modules().length === 0) {
+            <div class="card empty-state">
+              <h3>No modules connected yet</h3>
+              <p class="muted">
+                Modules appear here automatically once they register a dashboard summary with the API.
+                Their workspaces are already reachable:
+              </p>
+              <ul class="quick-links">
+                @for (module of plannedModules; track module.key) {
+                  <li><a class="text-link" [routerLink]="module.path">{{ module.label }}</a></li>
+                }
+              </ul>
+            </div>
+          } @else {
+            <ul class="bento" role="list">
+              @for (module of modules(); track module.moduleKey) {
+                <li>
+                  <app-module-summary-card [summary]="module" />
+                </li>
+              }
+            </ul>
+          }
+        }
+      }
+    </div>
+  </section>
+
+  <aside class="card status" aria-labelledby="status-heading">
+    <h2 id="status-heading">System status</h2>
+    <dl class="status__list">
+      <div>
+        <dt>API</dt>
+        <dd>
+          <span class="badge" [class]="'badge--' + apiStatus().tone">
+            <span class="status-dot" aria-hidden="true"></span>{{ apiStatus().label }}
+          </span>
+        </dd>
+      </div>
+      <div>
+        <dt>Database</dt>
+        <dd>
+          @if (health(); as h) {
+            {{ h.database.provider }} ·
+            <span [class]="h.database.status === 'Connected' ? 'text-success' : 'text-danger'">{{ h.database.status }}</span>
+          } @else {
+            <span class="muted">Unknown</span>
+          }
+        </dd>
+      </div>
+      <div>
+        <dt>Server time</dt>
+        <dd>
+          @if (health(); as h) {
+            <time [attr.datetime]="h.serverTimeUtc">{{ h.serverTimeUtc | date: 'yyyy-MM-dd HH:mm:ss' : 'UTC' }} UTC</time>
+          } @else {
+            <span class="muted">—</span>
+          }
+        </dd>
+      </div>
+      <div>
+        <dt>Last checked</dt>
+        <dd>
+          @if (lastChecked(); as checked) {
+            <time [attr.datetime]="checked.toISOString()">{{ checked | date: 'HH:mm:ss' : 'UTC' }} UTC</time>
+          } @else {
+            <span class="muted">—</span>
+          }
+        </dd>
+      </div>
+    </dl>
+    <button type="button" class="btn" (click)="refreshHealth(true)">Refresh status</button>
+  </aside>
+</div>

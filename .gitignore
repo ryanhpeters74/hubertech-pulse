@@ -1,0 +1,30 @@
+# .NET
+bin/
+obj/
+*.user
+.vs/
+TestResults/
+
+# SQLite runtime data
+/src/Hubertech.Pulse.Api/data/
+*.db
+*.db-shm
+*.db-wal
+
+# Angular build output, served by the API from wwwroot
+src/Hubertech.Pulse.Api/wwwroot/
+
+# Node / Angular
+node_modules/
+.angular/
+dist/
+
+# IDE / OS
+.idea/
+.vscode/*
+!.vscode/extensions.json
+Thumbs.db
+.DS_Store
+
+# Local launcher output (scripts/start-pulse.ps1)
+artifacts/

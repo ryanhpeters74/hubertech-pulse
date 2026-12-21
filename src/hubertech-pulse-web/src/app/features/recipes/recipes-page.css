@@ -1,0 +1,109 @@
+:host { display: block; }
+
+.page-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-4);
+  margin-bottom: var(--space-5);
+}
+
+.page-head h1 { margin-bottom: var(--space-2); }
+.page-head__actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+
+.stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  gap: var(--space-3);
+  margin: 0 0 var(--space-4);
+}
+
+.stat { padding: var(--space-3) var(--space-4); border: 1px solid var(--color-hairline); border-radius: var(--radius-md); background: var(--color-surface); }
+.stat dt { color: var(--color-text-muted); font-size: 0.8125rem; }
+.stat dd { margin: 0; font-size: 1.5rem; font-weight: 650; }
+.stat__sub { color: var(--color-text-muted); font-size: 0.875rem; font-weight: 400; }
+
+.crawls { display: grid; gap: var(--space-2); margin-bottom: var(--space-4); }
+
+.crawl {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-accent);
+  border-radius: var(--radius-md);
+  background: var(--color-accent-soft);
+}
+
+.crawl__text { display: grid; flex: 1 1 18rem; gap: var(--space-1); font-size: 0.875rem; }
+.crawl progress { width: 100%; height: 0.5rem; accent-color: var(--color-accent); }
+
+.layout { display: grid; grid-template-columns: minmax(15rem, 18rem) minmax(0, 1fr); gap: var(--space-5); align-items: start; }
+.filters { display: grid; gap: var(--space-4); }
+.filters h2 { font-size: 1.125rem; }
+.range { width: 100%; min-height: var(--touch-target); accent-color: var(--color-accent); }
+
+.results__head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-2); margin-bottom: var(--space-3); }
+.empty { display: grid; gap: var(--space-3); justify-items: start; }
+.cards { display: grid; gap: var(--space-3); margin: 0; padding: 0; list-style: none; }
+
+.recipe {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-4);
+  border: 1px solid var(--color-hairline);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+}
+
+.recipe__head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-3); }
+.recipe__head h3 { font-size: 1.0625rem; }
+.score { flex: none; font-weight: 700; }
+.recipe__meta { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); color: var(--color-text-muted); font-size: 0.875rem; }
+.recipe__chips { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
+.pill--warn { border-color: var(--color-warning); }
+.recipe__actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.pager { display: flex; align-items: center; justify-content: center; gap: var(--space-4); margin-top: var(--space-5); }
+
+@media (max-width: 63.98rem) {
+  .layout { grid-template-columns: minmax(0, 1fr); }
+}
+
+.banner {
+  display: grid;
+  gap: var(--space-1);
+  margin-bottom: var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-warning);
+  border-left-width: 4px;
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  font-size: 0.875rem;
+}
+
+.banner__title { font-weight: 650; }
+.banner code { overflow-wrap: anywhere; }
+
+.discover {
+  display: grid;
+  gap: var(--space-2);
+  margin-bottom: var(--space-4);
+  padding: var(--space-4);
+  border: 1px solid var(--color-hairline);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+}
+
+.discover__title { font-size: 1.125rem; }
+.discover__row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-3); }
+.discover__field { flex: 1 1 18rem; }
+.discover .hint { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
+.status-dot--pulse { animation: status-pulse 1.4s ease-in-out infinite; }
+@keyframes status-pulse { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .status-dot--pulse { animation: none; } }
+
+.results__search { margin-bottom: var(--space-4); }
+.discover .status-dot { background: var(--color-accent); }

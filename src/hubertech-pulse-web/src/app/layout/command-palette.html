@@ -1,0 +1,60 @@
+<dialog #dialog class="palette" aria-labelledby="palette-title" (cancel)="onCancel($event)" (close)="onClose()"
+  (click)="onDialogClick($event)">
+  <div class="palette__panel">
+    <h2 id="palette-title" class="visually-hidden">Command palette</h2>
+
+    <div class="palette__search">
+      <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+        <circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2" />
+        <path d="m20 20-3.5-3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+      </svg>
+      <label for="palette-input" class="visually-hidden">Search pages and modules</label>
+      <input #input id="palette-input" type="text" role="combobox" autocomplete="off" spellcheck="false"
+        placeholder="Search pages and modules…" aria-autocomplete="list" aria-controls="palette-listbox"
+        aria-describedby="palette-help" [attr.aria-expanded]="items().length > 0"
+        [attr.aria-activedescendant]="activeItem() ? optionId(activeIndex()) : null" (input)="onInput($event)"
+        (keydown)="onInputKeydown($event)" />
+      <button type="button" class="btn palette__close" (click)="palette.close()">
+        <span class="visually-hidden">Close command palette</span>
+        <kbd>Esc</kbd>
+      </button>
+    </div>
+
+    <ul #listbox id="palette-listbox" class="palette__list" role="listbox" aria-label="Results">
+      @for (item of items(); track item.id; let i = $index) {
+        <li role="option" class="palette__option" [id]="optionId(i)" [attr.data-index]="i"
+          [attr.aria-selected]="i === activeIndex()" [class.is-active]="i === activeIndex()"
+          (click)="activate(item)" (pointermove)="activeIndex.set(i)">
+          <span class="palette__option-text">
+            <span class="palette__option-title">{{ item.title }}</span>
+            @if (item.subtitle) {
+              <span class="palette__option-subtitle">{{ item.subtitle }}</span>
+            }
+          </span>
+          <span class="badge badge--neutral">{{ item.badge }}</span>
+          @if (item.externalUrl) {
+            <span class="visually-hidden">(opens in a new tab)</span>
+          }
+        </li>
+      }
+    </ul>
+
+    <p class="palette__status" aria-hidden="true">
+      @switch (searchState()) {
+        @case ('loading') { Searching… }
+        @case ('error') { Search is unavailable right now. Page shortcuts still work. }
+        @case ('ready') {
+          @if (items().length === 0) { No results for “{{ query().trim() }}”. }
+          @else { <span class="num">{{ items().length }}</span> {{ items().length === 1 ? 'result' : 'results' }} }
+        }
+        @default { Type to search across every connected module. }
+      }
+    </p>
+
+    <p id="palette-help" class="palette__help">
+      <span><kbd>↑</kbd> <kbd>↓</kbd> to move</span>
+      <span><kbd>Enter</kbd> to open</span>
+      <span><kbd>Esc</kbd> to close</span>
+    </p>
+  </div>
+</dialog>

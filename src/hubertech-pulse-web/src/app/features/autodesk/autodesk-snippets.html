@@ -1,0 +1,127 @@
+@let config = store.config();
+
+<div class="snippets-head">
+  <h2 class="visually-hidden">Saved snippets</h2>
+  <div class="field">
+    <label for="snippet-filter-product">Product</label>
+    <select id="snippet-filter-product" class="input" [value]="productFilter()" (change)="setFilter('product', $event)">
+      <option value="">All products</option>
+      @for (product of config?.products ?? []; track product) { <option [value]="product">{{ product }}</option> }
+    </select>
+  </div>
+  <div class="field">
+    <label for="snippet-filter-language">Language</label>
+    <select id="snippet-filter-language" class="input" [value]="languageFilter()" (change)="setFilter('language', $event)">
+      <option value="">All languages</option>
+      @for (language of languages(); track language) { <option [value]="language">{{ labels[language] }}</option> }
+    </select>
+  </div>
+  <button id="snippet-new" type="button" class="btn btn--primary snippets-head__new" (click)="newSnippet()">New snippet</button>
+</div>
+
+@if (draft(); as d) {
+  <form class="card editor" (submit)="save($event)" aria-labelledby="snippet-editor-heading" novalidate>
+    <h3 id="snippet-editor-heading">{{ d.id ? 'Edit snippet' : 'New snippet' }}</h3>
+    @if (formError()) { <p class="form-error" role="alert">{{ formError() }}</p> }
+
+    <div class="editor__row">
+      <div class="field editor__title">
+        <label for="snippet-title">Title</label>
+        <input id="snippet-title" class="input" maxlength="200" required [value]="d.input.title" (input)="setField('title', $event)"
+          [attr.aria-invalid]="!!errors()['title']" [attr.aria-describedby]="describedBy('title')" />
+        @if (errors()['title']) { <p id="snippet-title-error" class="field-error">{{ errors()['title'] }}</p> }
+      </div>
+      <div class="field">
+        <label for="snippet-language">Language</label>
+        <select id="snippet-language" class="input" [value]="d.input.language" (change)="setField('language', $event)"
+          [attr.aria-invalid]="!!errors()['language']" [attr.aria-describedby]="describedBy('language')">
+          @for (language of languages(); track language) { <option [value]="language">{{ labels[language] }}</option> }
+        </select>
+        @if (errors()['language']) { <p id="snippet-language-error" class="field-error">{{ errors()['language'] }}</p> }
+      </div>
+    </div>
+
+    @if (config) {
+      <fieldset class="plain field" id="snippet-products" tabindex="-1" [attr.aria-describedby]="describedBy('products')">
+        <legend>Products</legend>
+        <div class="chip-row">
+          @for (product of config.products; track product) {
+            <label class="check"><input type="checkbox" [checked]="d.input.products.includes(product)" (change)="toggleList('products', product, $event)" /> {{ product }}</label>
+          }
+        </div>
+        @if (errors()['products']) { <p id="snippet-products-error" class="field-error">{{ errors()['products'] }}</p> }
+      </fieldset>
+      <fieldset class="plain field" id="snippet-versions" tabindex="-1" [attr.aria-describedby]="describedBy('versions')">
+        <legend>Versions</legend>
+        <div class="chip-row">
+          @for (version of config.versions; track version) {
+            <label class="check num"><input type="checkbox" [checked]="d.input.versions.includes(version)" (change)="toggleList('versions', version, $event)" /> {{ version }}</label>
+          }
+        </div>
+        @if (errors()['versions']) { <p id="snippet-versions-error" class="field-error">{{ errors()['versions'] }}</p> }
+      </fieldset>
+    }
+
+    <div class="field">
+      <label for="snippet-code">Code</label>
+      <textarea id="snippet-code" class="input mono editor__code" rows="10" spellcheck="false" autocapitalize="off" required
+        [value]="d.input.code" (input)="setField('code', $event)"
+        [attr.aria-invalid]="!!errors()['code']" [attr.aria-describedby]="describedBy('code')"></textarea>
+      @if (errors()['code']) { <p id="snippet-code-error" class="field-error">{{ errors()['code'] }}</p> }
+    </div>
+
+    <div class="field">
+      <label for="snippet-notes">Notes</label>
+      <textarea id="snippet-notes" class="input" rows="3" maxlength="4000" [value]="d.input.notes" (input)="setField('notes', $event)"
+        [attr.aria-invalid]="!!errors()['notes']" [attr.aria-describedby]="describedBy('notes')"></textarea>
+      @if (errors()['notes']) { <p id="snippet-notes-error" class="field-error">{{ errors()['notes'] }}</p> }
+    </div>
+
+    <div class="editor__actions">
+      <button type="submit" class="btn btn--primary" [disabled]="saving()">{{ saving() ? 'Saving…' : 'Save snippet' }}</button>
+      <button type="button" class="btn" (click)="cancel()">Cancel</button>
+    </div>
+  </form>
+}
+
+<div [attr.aria-busy]="state() === 'loading'">
+  @if (state() === 'error') {
+    <p class="form-error">Snippets could not be loaded.</p>
+  } @else if (state() === 'ready' && snippets().length === 0) {
+    <div class="card notice">
+      <h3>No snippets {{ productFilter() || languageFilter() ? 'match these filters' : 'yet' }}</h3>
+      <p class="muted">Save reusable Revit, AutoCAD and Civil 3D code here, or use “Save snippet” on any feed item.</p>
+    </div>
+  } @else {
+    <ul class="snippet-list">
+      @for (snippet of snippets(); track snippet.id) {
+        <li>
+          <article class="snippet" [attr.aria-labelledby]="'snippet-' + snippet.id">
+            <div class="snippet__head">
+              <h3 [id]="'snippet-' + snippet.id" tabindex="-1">{{ snippet.title }}</h3>
+              <span class="badge badge--neutral">{{ labels[snippet.language] }}</span>
+            </div>
+            @if (snippet.products.length || snippet.versions.length) {
+              <ul class="snippet__labels" aria-label="Labels">
+                @for (product of snippet.products; track product) { <li class="badge badge--product">{{ product }}</li> }
+                @for (version of snippet.versions; track version) { <li class="pill num">{{ version }}</li> }
+              </ul>
+            }
+            @if (snippet.notes) { <p class="snippet__notes">{{ snippet.notes }}</p> }
+            <pre class="snippet__code" tabindex="0" [attr.aria-label]="'Code: ' + snippet.title"><code>{{ snippet.code }}</code></pre>
+            <div class="snippet__foot">
+              <span class="hint">Updated <time class="num" [attr.datetime]="snippet.updatedUtc">{{ snippet.updatedUtc | date: 'yyyy-MM-dd HH:mm' }}</time></span>
+              <div class="snippet__actions">
+                <button type="button" class="btn btn--small" (click)="copy(snippet)">Copy<span class="visually-hidden"> code: {{ snippet.title }}</span></button>
+                <button [id]="'snippet-edit-' + snippet.id" type="button" class="btn btn--small" (click)="edit(snippet)">Edit<span class="visually-hidden">: {{ snippet.title }}</span></button>
+                <button type="button" class="btn btn--small btn--danger" (click)="remove(snippet)" (blur)="confirmingDelete() === snippet.id && confirmingDelete.set(null)">
+                  {{ confirmingDelete() === snippet.id ? 'Confirm delete' : 'Delete' }}<span class="visually-hidden">: {{ snippet.title }}</span>
+                </button>
+              </div>
+            </div>
+          </article>
+        </li>
+      }
+    </ul>
+  }
+</div>

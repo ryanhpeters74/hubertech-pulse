@@ -1,0 +1,84 @@
+/*
+ * Hubertech Pulse design tokens.
+ * Dark is the default; light is applied via <html data-theme="light"> (set before first paint
+ * by the inline script in index.html, then managed by ThemeService).
+ * Contrast for every text/UI pair is verified by `npm run check:contrast`.
+ */
+:root,
+:root[data-theme='dark'] {
+  color-scheme: dark;
+
+  --color-canvas: #0b0f17;
+  --color-surface: #131a26;
+  --color-elevated: #1a2333;
+  --color-hairline: #1e293b; /* decorative dividers only */
+  --color-border-strong: #64748b; /* control boundaries: >= 3:1 on every surface */
+
+  --color-text: #e2e8f0;
+  --color-text-muted: #94a3b8;
+  --color-accent: #38bdf8;
+  --color-on-accent: #0b0f17;
+  --color-focus: #38bdf8;
+
+  --color-success: #10b981;
+  --color-warning: #f59e0b;
+  --color-danger: #ef4444;
+  --color-danger-text: #f87171; /* danger used as text on elevated surfaces */
+
+  --color-accent-soft: rgb(56 189 248 / 0.12);
+  --shadow-elevated: 0 12px 40px rgb(0 0 0 / 0.5);
+  --backdrop: rgb(2 6 12 / 0.72);
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+
+  --color-canvas: #f1f5f9;
+  --color-surface: #ffffff;
+  --color-elevated: #f8fafc;
+  --color-hairline: #e2e8f0;
+  --color-border-strong: #64748b;
+
+  --color-text: #0f172a;
+  --color-text-muted: #475569;
+  --color-accent: #0369a1;
+  --color-on-accent: #ffffff;
+  --color-focus: #0369a1;
+
+  --color-success: #047857;
+  --color-warning: #b45309;
+  --color-danger: #b91c1c;
+  --color-danger-text: #b91c1c;
+
+  --color-accent-soft: rgb(3 105 161 / 0.08);
+  --shadow-elevated: 0 12px 40px rgb(15 23 42 / 0.16);
+  --backdrop: rgb(15 23 42 / 0.45);
+}
+
+:root {
+  --font-sans: 'Inter', 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-mono: 'JetBrains Mono', 'Cascadia Code', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.5rem;
+  --space-6: 2rem;
+  --space-7: 3rem;
+
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 16px;
+
+  --focus-ring-width: 2px;
+  --focus-ring-offset: 2px;
+  --touch-target: 44px;
+
+  --header-height: 3.75rem;
+  --content-max: 80rem;
+
+  --duration-fast: 120ms;
+  --duration-base: 200ms;
+  --easing: cubic-bezier(0.2, 0, 0, 1);
+}

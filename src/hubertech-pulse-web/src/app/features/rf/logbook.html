@@ -1,0 +1,164 @@
+<section id="rf-logbook" class="panel card" aria-labelledby="log-heading" tabindex="-1">
+  <h2 id="log-heading">Logbook</h2>
+
+  <div class="row" role="search" aria-label="Filter the logbook">
+    <div class="field grow">
+      <label for="log-q">Search</label>
+      <input id="log-q" class="input" type="search" [value]="query().q" (input)="setFilter('q', $any($event.target).value)" />
+    </div>
+    <div class="field grow">
+      <label for="log-module">Module</label>
+      <select id="log-module" class="input" [value]="query().module" (change)="setFilter('module', $any($event.target).value)">
+        <option value="">All modules</option>
+        @for (m of store.config()?.modules ?? []; track m) { <option [value]="m">{{ m }}</option> }
+      </select>
+    </div>
+  </div>
+  @if (loadError()) { <p class="form-error" role="alert">{{ loadError() }}</p> }
+
+  <div class="table-wrap" role="region" aria-labelledby="log-caption" tabindex="0">
+    <table class="data-table">
+      <caption id="log-caption">
+        {{ total() }} {{ total() === 1 ? 'capture' : 'captures' }}
+        <span class="visually-hidden">, sorted by {{ sortLabel() }} {{ query().dir === 'asc' ? 'ascending' : 'descending' }}</span>
+      </caption>
+      <thead>
+        <tr>
+          @for (c of columns; track c.field) {
+            <th scope="col" [class.num]="c.numeric" [attr.aria-sort]="ariaSort(c.field)">
+              <button type="button" class="sort-btn" (click)="sortBy(c.field)">
+                {{ c.label }}<span aria-hidden="true">{{ sortArrow(c.field) }}</span>
+              </button>
+            </th>
+          }
+          <th scope="col">Grid</th>
+          <th scope="col" class="num">Bearing (°)</th>
+          <th scope="col">Callsign / ID</th>
+          <th scope="col">Notes</th>
+          <th scope="col"><span class="visually-hidden">Actions</span></th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (l of logs(); track l.id) {
+          <tr>
+            <td class="num">{{ l.capturedUtc | date: 'yyyy-MM-dd HH:mm' : 'UTC' }}</td>
+            <td class="num">{{ mhz(l.frequencyHz) }}</td>
+            <td>{{ l.moduleName }}</td>
+            <td>{{ l.mode }}</td>
+            <td class="num">{{ l.distanceKm == null ? '—' : (l.distanceKm | number: '1.0-1') }}</td>
+            <td class="num">{{ l.snrDb == null ? '—' : l.snrDb }}</td>
+            <td class="mono">{{ l.gridLocator ?? '—' }}</td>
+            <td class="num">{{ l.bearingDeg == null ? '—' : (l.bearingDeg | number: '1.0-1') }}</td>
+            <td>{{ l.callsignOrId ?? '' }}</td>
+            <td class="muted">{{ l.notes ?? '' }}@if (l.sourceFileName) { <span class="visually-hidden">, imported from </span><span class="hint"> ({{ l.sourceFileName }})</span> }</td>
+            <td>
+              <button type="button" class="btn btn--small btn--danger" (click)="remove(l)">
+                Delete<span class="visually-hidden"> capture on {{ mhz(l.frequencyHz) }} MHz at {{ l.capturedUtc | date: 'yyyy-MM-dd HH:mm' : 'UTC' }}</span>
+              </button>
+            </td>
+          </tr>
+        } @empty {
+          <tr><td colspan="11" class="muted">No captures match. Add one below or import a CSV or JSON log.</td></tr>
+        }
+      </tbody>
+    </table>
+  </div>
+
+  @if (totalPages() > 1) {
+    <nav class="row" aria-label="Logbook pages">
+      <button type="button" class="btn btn--small" [disabled]="query().page <= 1" (click)="goTo(query().page - 1)">Previous</button>
+      <span class="num">Page {{ query().page }} of {{ totalPages() }}</span>
+      <button type="button" class="btn btn--small" [disabled]="query().page >= totalPages()" (click)="goTo(query().page + 1)">Next</button>
+    </nav>
+  }
+
+  <div class="split">
+    <form class="stack" (submit)="add($event)" novalidate aria-labelledby="log-form-heading">
+      <h3 id="log-form-heading" class="sub">Log a capture</h3>
+      <div class="row">
+        <div class="field grow">
+          <label for="log-when">Captured (UTC)</label>
+          <input id="log-when" class="input num" type="datetime-local" step="1" required [value]="form().capturedUtc"
+            (input)="setField('capturedUtc', $any($event.target).value)"
+            [attr.aria-invalid]="!!errors()['capturedUtc']" [attr.aria-describedby]="errors()['capturedUtc'] ? 'log-when-error' : null" />
+          @if (errors()['capturedUtc']) { <p id="log-when-error" class="field-error">{{ errors()['capturedUtc'] }}</p> }
+        </div>
+        <div class="field grow">
+          <label for="log-freq">Frequency (MHz)</label>
+          <input id="log-freq" class="input num" type="number" min="0" step="any" required [value]="form().frequencyMHz"
+            (input)="setField('frequencyMHz', $any($event.target).value)"
+            [attr.aria-invalid]="!!errors()['frequencyHz']" [attr.aria-describedby]="errors()['frequencyHz'] ? 'log-freq-error' : null" />
+          @if (errors()['frequencyHz']) { <p id="log-freq-error" class="field-error">{{ errors()['frequencyHz'] }}</p> }
+        </div>
+      </div>
+      <div class="row">
+        <div class="field grow">
+          <label for="log-mod">Module</label>
+          <input id="log-mod" class="input" list="log-mod-options" required maxlength="200" [value]="form().moduleName"
+            (input)="setField('moduleName', $any($event.target).value)"
+            [attr.aria-invalid]="!!errors()['moduleName']" [attr.aria-describedby]="errors()['moduleName'] ? 'log-mod-error' : null" />
+          <datalist id="log-mod-options">
+            @for (m of store.config()?.modules ?? []; track m) { <option [value]="m"></option> }
+          </datalist>
+          @if (errors()['moduleName']) { <p id="log-mod-error" class="field-error">{{ errors()['moduleName'] }}</p> }
+        </div>
+        <div class="field grow">
+          <label for="log-mode">Mode</label>
+          <input id="log-mode" class="input" required maxlength="100" [value]="form().mode" (input)="setField('mode', $any($event.target).value)"
+            [attr.aria-invalid]="!!errors()['mode']" [attr.aria-describedby]="errors()['mode'] ? 'log-mode-error' : null" />
+          @if (errors()['mode']) { <p id="log-mode-error" class="field-error">{{ errors()['mode'] }}</p> }
+        </div>
+      </div>
+      <div class="row">
+        <div class="field grow">
+          <label for="log-grid">Grid (optional)</label>
+          <input id="log-grid" class="input mono" maxlength="6" [value]="form().gridLocator" (input)="setField('gridLocator', $any($event.target).value)"
+            [attr.aria-invalid]="!!errors()['gridLocator']" [attr.aria-describedby]="errors()['gridLocator'] ? 'log-grid-error' : null" />
+          @if (errors()['gridLocator']) { <p id="log-grid-error" class="field-error">{{ errors()['gridLocator'] }}</p> }
+        </div>
+        <div class="field grow">
+          <label for="log-snr">SNR dB (optional)</label>
+          <input id="log-snr" class="input num" type="number" step="any" [value]="form().snrDb" (input)="setField('snrDb', $any($event.target).value)"
+            [attr.aria-invalid]="!!errors()['snrDb']" [attr.aria-describedby]="errors()['snrDb'] ? 'log-snr-error' : null" />
+          @if (errors()['snrDb']) { <p id="log-snr-error" class="field-error">{{ errors()['snrDb'] }}</p> }
+        </div>
+        <div class="field grow">
+          <label for="log-call">Callsign / ID (optional)</label>
+          <input id="log-call" class="input" maxlength="64" [value]="form().callsignOrId" (input)="setField('callsignOrId', $any($event.target).value)" />
+        </div>
+      </div>
+      <div class="field">
+        <label for="log-notes">Notes (optional)</label>
+        <input id="log-notes" class="input" maxlength="2000" [value]="form().notes" (input)="setField('notes', $any($event.target).value)" />
+      </div>
+      @if (formError()) { <p class="form-error" role="alert">{{ formError() }}</p> }
+      <div><button type="submit" class="btn btn--primary" [disabled]="saving()">Add capture</button></div>
+    </form>
+
+    <form class="stack" (submit)="import($event)" novalidate aria-labelledby="import-heading">
+      <h3 id="import-heading" class="sub">Import a log</h3>
+      <p class="hint" id="import-hint">
+        CSV with columns <span class="mono">capturedUtc,moduleName,frequencyHz,mode,gridLocator,snrDb,callsignOrId,notes</span>,
+        or a JSON array with the same fields. Up to 5 MB. Distances use your home grid.
+      </p>
+      <div class="field">
+        <label for="import-file">File</label>
+        <input #fileInput id="import-file" class="input" type="file" accept=".csv,.json,text/csv,application/json"
+          aria-describedby="import-hint" (change)="file.set($any($event.target).files?.[0] ?? null)" />
+      </div>
+      <div><button type="submit" class="btn" [disabled]="!file() || importing()">{{ importing() ? 'Importing…' : 'Import' }}</button></div>
+      <div class="status" role="status" aria-live="polite">
+        @if (importError()) { <p class="field-error">{{ importError() }}</p> }
+        @if (importResult(); as r) {
+          <p><strong class="num">{{ r.imported }}</strong> imported, <strong class="num">{{ r.skipped }}</strong> skipped.</p>
+          @if (r.errors.length) {
+            <ul aria-label="Rows that were skipped">
+              @for (e of r.errors; track e.row) { <li><span class="num">Row {{ e.row }}</span>: {{ e.message }}</li> }
+            </ul>
+            @if (r.errors.length < r.skipped) { <p class="hint">Showing the first {{ r.errors.length }} errors.</p> }
+          }
+        }
+      </div>
+    </form>
+  </div>
+</section>

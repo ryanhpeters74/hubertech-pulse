@@ -1,0 +1,64 @@
+<a class="skip-link" href="#main-content" (click)="skipToMain($event)">Skip to main content</a>
+
+<header class="site-header">
+  <div class="site-header__inner">
+    <a routerLink="/" class="brand touch-target" aria-label="Hubertech Pulse, overview">
+      <svg class="brand__mark" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+        <path d="M2 12h4l3-7 4 14 3-7h6" fill="none" stroke="currentColor" stroke-width="2.25"
+          stroke-linecap="round" stroke-linejoin="round" />
+      </svg>
+      <span class="brand__name">Hubertech <span class="brand__accent">Pulse</span></span>
+    </a>
+
+    <nav class="primary-nav" aria-label="Primary">
+      <ul>
+        <li>
+          <a class="nav-link" routerLink="/" routerLinkActive="is-active" ariaCurrentWhenActive="page"
+            [routerLinkActiveOptions]="{ exact: true }">Overview</a>
+        </li>
+        @for (module of modules; track module.key) {
+          <li>
+            <a class="nav-link" [routerLink]="module.path" routerLinkActive="is-active"
+              ariaCurrentWhenActive="page">{{ module.label }}</a>
+          </li>
+        }
+      </ul>
+    </nav>
+
+    <div class="header-actions">
+      <button type="button" class="btn palette-trigger" aria-haspopup="dialog"
+        aria-keyshortcuts="Control+K Meta+K" (click)="palette.open()">
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2" />
+          <path d="m20 20-3.5-3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+        </svg>
+        <span class="palette-trigger__label">Search</span>
+        <kbd aria-hidden="true">{{ shortcutLabel }}</kbd>
+      </button>
+
+      <button type="button" class="btn" (click)="toggleTheme()">
+        @if (theme.theme() === 'dark') {
+          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="2" />
+            <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"
+              stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+          </svg>
+        } @else {
+          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z" fill="none" stroke="currentColor"
+              stroke-width="2" stroke-linejoin="round" />
+          </svg>
+        }
+        <span class="visually-hidden">Switch to </span><span class="theme-toggle__label">{{ nextThemeLabel() }}</span><span class="visually-hidden"> theme</span>
+      </button>
+    </div>
+  </div>
+</header>
+
+<main id="main-content" #mainContent tabindex="-1">
+  <router-outlet />
+</main>
+
+<app-command-palette />
+
+<div class="visually-hidden" role="status" aria-live="polite" aria-atomic="true">{{ announcer.message() }}</div>

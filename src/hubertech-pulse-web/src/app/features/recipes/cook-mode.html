@@ -1,0 +1,91 @@
+<dialog #dialog class="cook" aria-labelledby="cook-title" (close)="onClose()">
+  <div class="cook__bar">
+    <button id="cook-close" type="button" class="btn" (click)="close()">Close<span class="visually-hidden"> cook mode</span></button>
+    @if (recipe(); as r) {
+      <div class="cook__tools">
+        <button type="button" class="btn" [attr.aria-pressed]="wakeLockOn()" [disabled]="!wakeLockSupported"
+          [attr.aria-describedby]="wakeLockSupported ? null : 'wake-hint'" (click)="toggleWakeLock()">Keep screen on</button>
+        @if (!wakeLockSupported) { <span id="wake-hint" class="hint">Not supported in this browser</span> }
+        <button type="button" class="btn" [attr.aria-pressed]="r.isSaved" (click)="toggleSaved()">{{ r.isSaved ? 'Saved' : 'Save' }}</button>
+      </div>
+    }
+  </div>
+
+  <div class="cook__body">
+    @if (loadError()) {
+      <h2 id="cook-title" tabindex="-1">Recipe unavailable</h2>
+      <p class="form-error" role="alert">{{ loadError() }}</p>
+    } @else if (recipe(); as r) {
+      <h2 id="cook-title" tabindex="-1">{{ r.title }}</h2>
+      <p class="cook__meta">
+        <span>{{ r.sourceDomain }}</span>
+        @if (r.author) { <span>by {{ r.author }}</span> }
+        @if (r.totalMinutes) { <span class="num">{{ r.totalMinutes }} min total</span> }
+        @if (r.prepMinutes) { <span class="num">{{ r.prepMinutes }} min prep</span> }
+        @if (r.cookMinutes) { <span class="num">{{ r.cookMinutes }} min cook</span> }
+        @if (r.yieldText) { <span>Makes {{ r.yieldText }}</span> }
+      </p>
+
+      <section aria-labelledby="cook-ingredients">
+        <h3 id="cook-ingredients">Ingredients</h3>
+        <ul class="cook__list">
+          @for (item of r.ingredients; track $index) {
+            <li><label class="cook__check">
+              <input type="checkbox" [checked]="isChecked('ingredients', $index)" (change)="toggle('ingredients', $index, $event)" />
+              <span>{{ item }}</span>
+            </label></li>
+          }
+        </ul>
+      </section>
+
+      <section aria-labelledby="cook-steps">
+        <h3 id="cook-steps">Steps</h3>
+        <ol class="cook__list cook__steps">
+          @for (step of r.instructions; track $index) {
+            <li><label class="cook__check">
+              <input type="checkbox" [checked]="isChecked('steps', $index)" (change)="toggle('steps', $index, $event)" />
+              <span><span class="cook__n num" aria-hidden="true">{{ $index + 1 }}.</span> {{ step }}</span>
+            </label></li>
+          }
+        </ol>
+      </section>
+
+      <p><button type="button" class="btn" [disabled]="checkedCount() === 0" (click)="resetChecks()">Reset checkmarks</button></p>
+
+      @if (r.notesText) {
+        <section aria-labelledby="cook-notes">
+          <h3 id="cook-notes">Notes</h3>
+          <p class="cook__notes">{{ r.notesText }}</p>
+        </section>
+      }
+
+      <details class="cook__score">
+        <summary>Score breakdown: <span class="num">{{ r.antiSeoScore }}</span> / 100</summary>
+        @if (r.scoreBreakdown; as b) {
+          <table>
+            <caption class="visually-hidden">How the anti-SEO score of {{ r.antiSeoScore }} was calculated</caption>
+            <thead><tr><th scope="col">Component</th><th scope="col">Why</th><th scope="col" class="num">Points</th></tr></thead>
+            <tbody>
+              @for (c of b.components; track c.key) {
+                <tr>
+                  <th scope="row">{{ c.label }}</th>
+                  <td>{{ c.detail }}</td>
+                  <td class="num">{{ signed(c.points) }} <span class="muted">of {{ isPenalty(c.key) ? '−' : '+' }}{{ c.maxPoints }}</span></td>
+                </tr>
+              }
+            </tbody>
+            <tfoot><tr><th scope="row" colspan="2">Score (clamped to 0–100)</th><td class="num">{{ b.score }}</td></tr></tfoot>
+          </table>
+        } @else {
+          <p class="muted">No breakdown stored yet. Use Recalculate scores.</p>
+        }
+      </details>
+
+      <p class="cook__source">
+        <a [href]="r.canonicalUrl" target="_blank" rel="noopener noreferrer">View the original on {{ r.sourceDomain }}<span class="visually-hidden"> (opens in a new tab)</span></a>
+      </p>
+    } @else {
+      <h2 id="cook-title" tabindex="-1">Loading recipe…</h2>
+    }
+  </div>
+</dialog>

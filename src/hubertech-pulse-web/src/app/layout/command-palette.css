@@ -1,0 +1,140 @@
+.palette {
+  width: min(40rem, calc(100vw - 2rem));
+  max-height: min(34rem, calc(100dvh - 4rem));
+  margin: 10vh auto auto;
+  padding: 0;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-lg);
+  background: var(--color-elevated);
+  color: var(--color-text);
+  box-shadow: var(--shadow-elevated);
+  overflow: hidden;
+}
+
+.palette::backdrop {
+  background: var(--backdrop);
+}
+
+.palette[open] {
+  animation: palette-in var(--duration-base) var(--easing);
+}
+
+@keyframes palette-in {
+  from {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.98);
+  }
+}
+
+.palette__panel {
+  display: flex;
+  flex-direction: column;
+  max-height: inherit;
+}
+
+.palette__search {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--color-hairline);
+}
+
+.palette__search > svg {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+  color: var(--color-text-muted);
+}
+
+.palette__search input {
+  flex: 1;
+  min-width: 0;
+  min-height: var(--touch-target);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: 1.0625rem;
+}
+
+.palette__search input::placeholder {
+  color: var(--color-text-muted);
+  opacity: 1;
+}
+
+/* The input is the focus target of the whole dialog; outline its row instead of the bare text. */
+.palette__search input:focus-visible {
+  outline: none;
+}
+
+.palette__search:focus-within {
+  box-shadow: inset 0 -2px 0 var(--color-focus);
+}
+
+.palette__close {
+  padding: var(--space-1) var(--space-2);
+  background: transparent;
+}
+
+.palette__list {
+  flex: 1;
+  margin: 0;
+  padding: var(--space-2);
+  overflow-y: auto;
+  list-style: none;
+}
+
+.palette__option {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--touch-target);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+
+.palette__option.is-active {
+  background: var(--color-accent-soft);
+  border-color: var(--color-focus);
+}
+
+.palette__option-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.palette__option-title {
+  font-weight: 550;
+}
+
+.palette__option-subtitle {
+  overflow: hidden;
+  color: var(--color-text-muted);
+  font-size: 0.8125rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.palette__status,
+.palette__help {
+  padding: var(--space-2) var(--space-4);
+  color: var(--color-text-muted);
+  font-size: 0.8125rem;
+}
+
+.palette__help {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  border-top: 1px solid var(--color-hairline);
+}
+
+@media (forced-colors: active) {
+  .palette__option.is-active {
+    outline: 2px solid Highlight;
+  }
+}

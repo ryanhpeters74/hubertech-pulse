@@ -1,0 +1,13 @@
+.map { display: block; width: 100%; height: auto; border: 1px solid var(--color-border-strong); border-radius: var(--radius-md); }
+.map__sea { fill: var(--color-surface); }
+.map__grid { stroke: var(--color-hairline); stroke-width: 0.4; }
+.map__grid--major { stroke: var(--color-border-strong); stroke-width: 0.6; }
+.map__route { fill: none; stroke: var(--color-text-muted); stroke-width: 0.6; stroke-dasharray: 2 1.2; }
+.map__route--target { stroke: var(--color-accent); stroke-width: 1; stroke-dasharray: none; }
+.map__home { fill: var(--color-accent); stroke: var(--color-text); stroke-width: 0.6; }
+.map__target { fill: var(--color-warning); stroke: var(--color-text); stroke-width: 0.6; }
+.map__log { fill: var(--color-text); stroke: var(--color-surface); stroke-width: 0.5; }
+
+.legend { display: flex; flex-wrap: wrap; gap: var(--space-4); margin: 0; padding: 0; list-style: none; font-size: 0.8125rem; color: var(--color-text-muted); }
+.legend li { display: inline-flex; align-items: center; gap: var(--space-1); }
+.legend svg { width: 0.875rem; height: 0.875rem; }

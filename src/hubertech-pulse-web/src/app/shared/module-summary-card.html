@@ -1,0 +1,32 @@
+@let s = summary();
+<article class="tile" [attr.aria-labelledby]="'tile-' + s.moduleKey">
+  <div class="tile__head">
+    <h3 [id]="'tile-' + s.moduleKey">{{ s.displayName }}</h3>
+    <span class="badge" [class]="'badge--' + s.status">
+      <span class="status-dot" aria-hidden="true"></span>{{ statusLabel() }}
+    </span>
+  </div>
+
+  <p class="tile__headline">{{ s.headline }}</p>
+
+  @if (metricCells().length) {
+    <dl class="tile__metrics">
+      @for (cell of metricCells(); track cell.metric.label) {
+        @let metric = cell.metric;
+        <div class="tile__metric" [class.tile__metric--wide]="cell.wide">
+          <dt>{{ metric.label }}</dt>
+          <dd><data class="tile__value" [value]="metric.value">{{ metric.value }}</data>
+            @if (metric.unit) { <span class="tile__unit">{{ metric.unit }}</span> }
+          </dd>
+        </div>
+      }
+    </dl>
+  }
+
+  <div class="tile__foot">
+    <p class="muted">Updated <time [attr.datetime]="s.updatedUtc">{{ s.updatedUtc | date: 'HH:mm:ss' : 'UTC' }} UTC</time></p>
+    @if (showLink()) {
+      <a class="text-link" [routerLink]="s.routePath">Open {{ s.displayName }}<span aria-hidden="true"> →</span></a>
+    }
+  </div>
+</article>

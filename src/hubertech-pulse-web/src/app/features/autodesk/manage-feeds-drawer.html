@@ -1,0 +1,238 @@
+@let config = store.config();
+
+<dialog #dialog class="drawer" aria-labelledby="feeds-heading" (close)="onClose()" (click)="onDialogClick($event)">
+  <div class="drawer__panel">
+    <div class="drawer__head">
+      <h2 id="feeds-heading" tabindex="-1">Sources &amp; Health</h2>
+      <button type="button" class="btn" (click)="close()">Close<span class="visually-hidden"> sources and health</span></button>
+    </div>
+
+    <section class="card discovery" aria-labelledby="discovery-heading">
+      <div class="discovery__head">
+        <h3 id="discovery-heading">Automatic discovery</h3>
+        <button type="button" class="btn btn--primary btn--small" [disabled]="discoverDisabled()" (click)="discover()">
+          {{ store.activity()?.isRunning ? 'Running…' : 'Discover now' }}
+        </button>
+      </div>
+      @if (store.discovery(); as d) {
+        @if (!d.autoDiscoveryEnabled) {
+          <p class="hint">Automatic sync and discovery are switched off (<code>AutoDiscovery:Enabled</code>). Discover now still works.</p>
+        } @else if (!d.autoDiscoverOnStartup) {
+          <p class="hint">Discovery runs only when you press Discover now (<code>AutodeskPulse:AutoDiscoverOnStartup</code> is off).</p>
+        } @else {
+          <p class="hint">Runs on launch and every <span class="num">{{ d.discoveryIntervalHours }}</span> hours while the app is open. New sources start as candidates and join the feed only after their content checks out.</p>
+        }
+        <ul class="providers">
+          <li>
+            <strong>Stack Overflow</strong>
+            @if (d.stackExchangeEnabled) {
+              <span><span class="num">{{ d.stackExchangeTags.length }}</span> tags{{ d.stackExchangeKeyConfigured ? ', API key set' : ', no API key (shared daily quota)' }}</span>
+            } @else { <span class="muted">off</span> }
+          </li>
+          <li>
+            <strong>GitHub search</strong>
+            @if (d.gitHubEnabled) { <span>{{ d.gitHubTokenConfigured ? 'token set' : 'no token (10 searches/minute)' }}</span> } @else { <span class="muted">off</span> }
+          </li>
+          <li>
+            <strong>Blog links</strong>
+            @if (d.blogrollEnabled) { <span>needs <span class="num">{{ d.minKeywordMatches }}</span> on-topic posts to join</span> } @else { <span class="muted">off</span> }
+          </li>
+        </ul>
+        <p class="hint">Last discovery:
+          @if (d.lastDiscoveryUtc) { <time class="num" [attr.datetime]="d.lastDiscoveryUtc">{{ d.lastDiscoveryUtc | date: 'yyyy-MM-dd HH:mm' : 'UTC' }} UTC</time> } @else { never }
+        </p>
+      }
+      @if (discoveryMessage()) { <p class="hint" role="status">{{ discoveryMessage() }}</p> }
+    </section>
+
+    <section aria-labelledby="feed-list-heading">
+      <h3 id="feed-list-heading" tabindex="-1">Sources <span class="muted num">({{ store.sources().length }})</span></h3>
+
+      <fieldset class="plain state-filter">
+        <legend class="visually-hidden">Show sources by state</legend>
+        <div class="chip-row">
+          <button type="button" class="chip" [attr.aria-pressed]="stateFilter() === ''" (click)="stateFilter.set('')">
+            All <span class="chip__count">{{ store.sources().length }}</span>
+          </button>
+          @for (state of states; track state) {
+            @if (stateCounts()[state]; as count) {
+              <button type="button" class="chip" [attr.aria-pressed]="stateFilter() === state" (click)="stateFilter.set(state)">
+                {{ stateLabels[state] }} <span class="chip__count">{{ count }}</span>
+              </button>
+            }
+          }
+        </div>
+      </fieldset>
+
+      @if (store.sources().length === 0) {
+        <p class="muted">No sources yet. Press Discover now, or add a feed below.</p>
+      }
+      <ul class="sources">
+        @for (source of visibleSources(); track source.id) {
+          <li>
+            <article class="source" [class.is-disabled]="!source.isEnabled || source.state === 'Retired'" [attr.aria-labelledby]="'source-' + source.id">
+              <div class="source__head">
+                <h4 [id]="'source-' + source.id">{{ source.name }}</h4>
+                <span class="source__badges">
+                  @if (source.userPinned) { <span class="badge badge--neutral"><span aria-hidden="true">📌</span> Pinned</span> }
+                  @if (!source.isEnabled) { <span class="badge badge--neutral">Disabled</span> }
+                  <span [class]="'badge badge--' + stateTones[source.state]">
+                    <span class="status-dot" aria-hidden="true"></span><span class="visually-hidden">State: </span>{{ stateLabels[source.state] }}
+                  </span>
+                </span>
+              </div>
+              <p class="source__origin">{{ channelLabels[source.channel] }} · {{ viaLabels[source.discoveredVia] }}</p>
+              <p class="source__url mono">{{ source.feedUrl }}</p>
+              <p class="hint">{{ stateHelp[source.state] }}</p>
+
+              @if (source.healedFromUrl) {
+                <p class="source__healed">
+                  <span aria-hidden="true">↻</span> <strong>Auto-healed</strong>
+                  @if (source.healedUtc) { <time class="num" [attr.datetime]="source.healedUtc">{{ source.healedUtc | date: 'yyyy-MM-dd' }}</time> }:
+                  moved from <span class="mono">{{ source.healedFromUrl }}</span>
+                </p>
+              }
+
+              @if (source.lastError) {
+                <p class="source__error"><span aria-hidden="true">⚠</span> <strong>Last error:</strong> {{ source.lastError }}</p>
+              }
+
+              <dl class="source__facts">
+                <div><dt>Type</dt><dd>{{ kinds[source.kind] }}</dd></div>
+                <div><dt>Items</dt><dd class="num">{{ source.itemCount }}</dd></div>
+                <div><dt>Quality</dt><dd class="num">{{ source.qualityScore === null ? '—' : (source.qualityScore * 100 | number: '1.0-0') + '%' }}</dd></div>
+                <div><dt>Last success</dt><dd>
+                  @if (source.lastSuccessUtc) { <time class="num" [attr.datetime]="source.lastSuccessUtc">{{ source.lastSuccessUtc | date: 'yyyy-MM-dd HH:mm' }}</time> } @else { Never }
+                </dd></div>
+                <div><dt>Latest post</dt><dd>
+                  @if (source.lastPublishedUtc) { <time class="num" [attr.datetime]="source.lastPublishedUtc">{{ source.lastPublishedUtc | date: 'yyyy-MM-dd' }}</time> } @else { — }
+                </dd></div>
+                @if (source.consecutiveFailures) {
+                  <div><dt>Failures in a row</dt><dd class="num">{{ source.consecutiveFailures }}</dd></div>
+                }
+                @if (source.nextRetryUtc) {
+                  <div><dt>Next retry</dt><dd><time class="num" [attr.datetime]="source.nextRetryUtc">{{ source.nextRetryUtc | date: 'yyyy-MM-dd HH:mm' }}</time></dd></div>
+                }
+                @if (source.lastHttpStatus) {
+                  <div><dt>Last HTTP status</dt><dd class="num">{{ source.lastHttpStatus }}</dd></div>
+                }
+                <div><dt>Default products</dt><dd>{{ source.defaultProductsCsv || '—' }}</dd></div>
+                <div><dt>Default tags</dt><dd>{{ source.defaultTagsCsv || '—' }}</dd></div>
+              </dl>
+
+              @if (editingId() === source.id) {
+                <form class="source__edit" [attr.aria-label]="'Edit ' + source.name" (submit)="saveEdit(source, $event)">
+                  @if (editError()) { <p class="form-error" role="alert">{{ editError() }}</p> }
+                  <div class="field">
+                    <label [for]="'edit-name-' + source.id">Name</label>
+                    <input [id]="'edit-name-' + source.id" class="input" maxlength="200" [value]="edit().name" (input)="setForm('name', $event, 'edit')" />
+                  </div>
+                  @if (config) {
+                    <fieldset class="plain field">
+                      <legend>Default products</legend>
+                      <div class="chip-row">
+                        @for (product of config.products; track product) {
+                          <label class="check"><input type="checkbox" [checked]="edit().products.includes(product)" (change)="toggleProduct(product, $event, 'edit')" /> {{ product }}</label>
+                        }
+                      </div>
+                    </fieldset>
+                  }
+                  <div class="field">
+                    <label [for]="'edit-tags-' + source.id">Default tags</label>
+                    <input [id]="'edit-tags-' + source.id" class="input" [value]="edit().tags" (input)="setForm('tags', $event, 'edit')" />
+                  </div>
+                  <div class="source__actions">
+                    <button type="submit" class="btn btn--primary btn--small" [disabled]="busyId() === source.id">Save</button>
+                    <button type="button" class="btn btn--small" (click)="cancelEdit(source)">Cancel</button>
+                  </div>
+                </form>
+              } @else {
+                <div class="source__actions">
+                  <label class="check" [title]="'Pinned sources are never quarantined or retired automatically'">
+                    <input type="checkbox" [checked]="source.userPinned" (change)="togglePinned(source, $event)" /> Pin<span class="visually-hidden">: {{ source.name }} (never set aside automatically)</span>
+                  </label>
+                  <label class="check"><input type="checkbox" [checked]="source.isEnabled" (change)="toggleEnabled(source, $event)" /> Enabled<span class="visually-hidden">: {{ source.name }}</span></label>
+                  <button [id]="'edit-' + source.id" type="button" class="btn btn--small" (click)="startEdit(source)">Edit<span class="visually-hidden">: {{ source.name }}</span></button>
+                  <button type="button" class="btn btn--small" [disabled]="busyId() === source.id" (click)="sync(source)">
+                    {{ busyId() === source.id ? 'Syncing…' : 'Sync now' }}<span class="visually-hidden">: {{ source.name }}</span>
+                  </button>
+                  @if (source.state !== 'Active') {
+                    <button type="button" class="btn btn--small" [disabled]="busyId() === source.id" (click)="setState(source, 'Active')">
+                      {{ source.state === 'Candidate' ? 'Approve' : 'Reinstate' }}<span class="visually-hidden">: {{ source.name }}</span>
+                    </button>
+                  }
+                  @if (source.state !== 'Retired') {
+                    <button type="button" class="btn btn--small" [disabled]="busyId() === source.id" (click)="setState(source, 'Retired')">
+                      Retire<span class="visually-hidden">: {{ source.name }}</span>
+                    </button>
+                  }
+                  <button type="button" class="btn btn--small btn--danger" (click)="remove(source)" (blur)="confirmingDelete() === source.id && confirmingDelete.set(null)">
+                    {{ confirmingDelete() === source.id ? 'Confirm delete' : 'Delete' }}<span class="visually-hidden">: {{ source.name }}</span>
+                  </button>
+                </div>
+              }
+
+              @if (lastResults()[source.id]; as result) { <p class="hint">{{ result }}</p> }
+            </article>
+          </li>
+        }
+      </ul>
+    </section>
+
+    <details class="card add-wrap" [open]="addOpen()" (toggle)="onAddToggle($event)">
+      <summary id="add-feed-heading" class="add-wrap__summary">Add a feed manually</summary>
+      <form class="add" aria-labelledby="add-feed-heading" novalidate (submit)="add($event)">
+        @if (formError()) { <p id="feed-form-error" class="form-error" role="alert" tabindex="-1">{{ formError() }}</p> }
+
+        <div class="field">
+          <label for="feed-name">Name</label>
+          <input id="feed-name" class="input" maxlength="200" required [value]="form().name" (input)="setForm('name', $event)"
+            [attr.aria-invalid]="!!errors()['name']" [attr.aria-describedby]="describedBy('name')" />
+          @if (errors()['name']) { <p id="feed-name-error" class="field-error">{{ errors()['name'] }}</p> }
+        </div>
+
+        <div class="field">
+          <label for="feed-feedUrl">Feed URL</label>
+          <input id="feed-feedUrl" class="input" type="url" inputmode="url" required spellcheck="false" placeholder="https://"
+            [value]="form().feedUrl" (input)="setForm('feedUrl', $event)"
+            [attr.aria-invalid]="!!errors()['feedUrl']" [attr.aria-describedby]="describedBy('feedUrl', 'feed-url-hint')" />
+          <p id="feed-url-hint" class="hint">Public http(s) addresses only. For GitHub releases use https://github.com/owner/repo/releases.atom (RSS / Atom).</p>
+          @if (errors()['feedUrl']) { <p id="feed-feedUrl-error" class="field-error">{{ errors()['feedUrl'] }}</p> }
+        </div>
+
+        <div class="field">
+          <label for="feed-kind">Type</label>
+          <select id="feed-kind" class="input" [value]="form().kind" (change)="setForm('kind', $event)"
+            [attr.aria-invalid]="!!errors()['kind']" [attr.aria-describedby]="describedBy('kind')">
+            <option value="RssAtom">{{ kinds.RssAtom }}</option>
+            <option value="GitHubReleases">{{ kinds.GitHubReleases }}</option>
+          </select>
+          @if (errors()['kind']) { <p id="feed-kind-error" class="field-error">{{ errors()['kind'] }}</p> }
+        </div>
+
+        @if (config) {
+          <fieldset class="plain field" id="feed-defaultProductsCsv" tabindex="-1" [attr.aria-describedby]="describedBy('defaultProductsCsv', 'feed-products-hint')">
+            <legend>Default products</legend>
+            <p id="feed-products-hint" class="hint">Every post from this feed gets these products, even if it doesn't name them.</p>
+            <div class="chip-row">
+              @for (product of config.products; track product) {
+                <label class="check"><input type="checkbox" [checked]="form().products.includes(product)" (change)="toggleProduct(product, $event)" /> {{ product }}</label>
+              }
+            </div>
+            @if (errors()['defaultProductsCsv']) { <p id="feed-defaultProductsCsv-error" class="field-error">{{ errors()['defaultProductsCsv'] }}</p> }
+          </fieldset>
+        }
+
+        <div class="field">
+          <label for="feed-defaultTagsCsv">Default tags</label>
+          <input id="feed-defaultTagsCsv" class="input" [value]="form().tags" (input)="setForm('tags', $event)"
+            [attr.aria-invalid]="!!errors()['defaultTagsCsv']" [attr.aria-describedby]="describedBy('defaultTagsCsv', 'feed-tags-hint')" />
+          <p id="feed-tags-hint" class="hint">Comma-separated, for example: Samples, Tips</p>
+          @if (errors()['defaultTagsCsv']) { <p id="feed-defaultTagsCsv-error" class="field-error">{{ errors()['defaultTagsCsv'] }}</p> }
+        </div>
+
+        <div><button type="submit" class="btn btn--primary" [disabled]="adding()">{{ adding() ? 'Adding…' : 'Add feed' }}</button></div>
+      </form>
+    </details>
+  </div>
+</dialog>

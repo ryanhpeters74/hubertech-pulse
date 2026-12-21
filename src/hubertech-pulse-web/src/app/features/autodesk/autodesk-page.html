@@ -1,0 +1,65 @@
+@let s = stats();
+
+<div class="page-head">
+  <div>
+    <h1 tabindex="-1">Autodesk Pulse</h1>
+    <p class="muted">Developer news, Stack Overflow questions and releases for Revit, AutoCAD, Civil 3D and Autodesk Platform Services.</p>
+    <app-autodesk-status class="page-head__status" />
+  </div>
+  <div class="page-head__actions">
+    <button type="button" class="btn btn--primary" [disabled]="syncing()" (click)="syncAll()">
+      <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20 11a8 8 0 0 0-14.6-4.5M4 4v4h4M4 13a8 8 0 0 0 14.6 4.5M20 20v-4h-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg>
+      {{ syncing() ? 'Syncing…' : 'Sync all' }}
+    </button>
+    <button #manage type="button" class="btn" aria-haspopup="dialog" (click)="openDrawer(manage)">
+      Sources &amp; Health
+      @if (s?.sourcesWithErrors) { <span class="badge badge--error num">{{ s?.sourcesWithErrors }}<span class="visually-hidden"> with errors</span></span> }
+    </button>
+  </div>
+</div>
+
+<dl class="stats">
+  <div class="stat"><dt>Unread</dt><dd class="num">{{ s ? s.unread : '—' }}</dd></div>
+  <div class="stat"><dt>Bookmarked</dt><dd class="num">{{ s ? s.bookmarked : '—' }}</dd></div>
+  <div class="stat"><dt>Active sources</dt><dd class="num">{{ s ? s.activeSources : '—' }}@if (s && s.totalSources !== s.activeSources) {<span class="stat__sub"> of {{ s.totalSources }}</span>}</dd></div>
+  <div class="stat stat--wide">
+    <dt>Last sync</dt>
+    <dd>
+      @if (s?.lastSyncUtc; as last) {
+        <time class="num" [attr.datetime]="last">{{ last | date: 'yyyy-MM-dd HH:mm' }}</time>
+      } @else { <span class="num">Never</span> }
+      <p class="stat__note">
+        Feeds only list their most recent posts. Posts that drop out of a feed while Hubertech Pulse is closed can't be recovered later.
+        @if (store.config(); as c) { While the app is open, stale feeds sync every <span class="num">{{ c.syncIntervalMinutes }}</span> minutes. }
+        @if (store.discovery(); as d) {
+          @if (d.autoDiscoveryEnabled && d.autoDiscoverOnStartup) { New sources and Stack Overflow questions are checked every <span class="num">{{ d.discoveryIntervalHours }}</span> hours. }
+        }
+      </p>
+    </dd>
+  </div>
+</dl>
+
+@if (syncSummary().length) {
+  <div class="sync-summary">
+    @for (line of syncSummary(); track $index) { <p [class.form-error]="$index > 0">{{ line }}</p> }
+  </div>
+}
+
+<div class="tabs" role="tablist" aria-label="Autodesk Pulse views">
+  @for (tab of tabs; track tab.id; let i = $index) {
+    <button type="button" role="tab" class="tab" [id]="'autodesk-tab-' + tab.id"
+      [attr.aria-selected]="store.activeTab() === tab.id" [attr.aria-controls]="'autodesk-panel-' + tab.id"
+      [tabIndex]="store.activeTab() === tab.id ? 0 : -1" (click)="selectTab(tab.id)" (keydown)="onTabKeydown($event, i)">
+      {{ tab.label }}
+    </button>
+  }
+</div>
+
+<div role="tabpanel" id="autodesk-panel-feed" aria-labelledby="autodesk-tab-feed" [hidden]="store.activeTab() !== 'feed'">
+  <app-autodesk-feed (manageFeeds)="openDrawer($event)" />
+</div>
+<div role="tabpanel" id="autodesk-panel-snippets" aria-labelledby="autodesk-tab-snippets" [hidden]="store.activeTab() !== 'snippets'">
+  <app-autodesk-snippets />
+</div>
+
+<app-manage-feeds-drawer />
