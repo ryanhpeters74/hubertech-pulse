@@ -85,6 +85,9 @@
 }
 
 .banner__title { font-weight: 650; }
+.banner p { margin: 0; }
+.banner__funnel { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); margin: 0; padding: 0; list-style: none; }
+.banner__funnel .num { font-variant-numeric: tabular-nums; font-weight: 650; }
 .banner code { overflow-wrap: anywhere; }
 
 .discover {

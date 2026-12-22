@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 import { project, routePath } from './rf-math';
 import { RfStore } from './rf-store';
+import { worldPaths } from './world-atlas';
 
 interface PlotPoint {
   key: string;
@@ -19,7 +20,7 @@ const LATS = [-60, -30, 0, 30, 60];
 const LONS = [-150, -120, -90, -60, -30, 0, 30, 60, 90, 120, 150];
 
 /**
- * Offline equirectangular plot: graticule, home QTH, the calculator target and logged locators, with great-circle
+ * Offline equirectangular plot: bundled Natural Earth coastlines and borders, graticule, home QTH, the calculator target and logged locators, with great-circle
  * routes from home. Nothing is fetched (no tiles, no map library); the table below repeats every plotted point.
  */
 @Component({
@@ -31,6 +32,8 @@ const LONS = [-150, -120, -90, -60, -30, 0, 30, 60, 90, 120, 150];
         <title id="map-title">World plot of home, target and logged grid squares</title>
         <desc id="map-desc">{{ description() }}</desc>
         <rect class="map__sea" x="0" y="0" width="360" height="180" />
+        <g class="map__land" aria-hidden="true">@for (c of world.land; track c.id) { <path [attr.d]="c.d" /> }</g>
+        <path class="map__borders" aria-hidden="true" [attr.d]="world.borders" />
         @for (lat of lats; track lat) { <line class="map__grid" [class.map__grid--major]="lat === 0" x1="0" x2="360" [attr.y1]="90 - lat" [attr.y2]="90 - lat" /> }
         @for (lon of lons; track lon) { <line class="map__grid" [class.map__grid--major]="lon === 0" y1="0" y2="180" [attr.x1]="lon + 180" [attr.x2]="lon + 180" /> }
         @for (route of routes(); track route.key) { <path class="map__route" [class.map__route--target]="route.target" [attr.d]="route.d" /> }
@@ -77,6 +80,7 @@ export class RfMap {
   private readonly store = inject(RfStore);
   protected readonly lats = LATS;
   protected readonly lons = LONS;
+  protected readonly world = worldPaths();
 
   protected readonly points = computed<PlotPoint[]>(() => {
     const points: PlotPoint[] = [];

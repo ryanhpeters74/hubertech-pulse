@@ -183,22 +183,30 @@ public class MarginaliaClientTests
     [Theory]
     [InlineData(HttpStatusCode.TooManyRequests)]
     [InlineData(HttpStatusCode.ServiceUnavailable)]
-    public async Task A_rate_limit_status_backs_off_500ms_then_1s_and_reports_rate_limiting_after_three_attempts(HttpStatusCode status)
+    public async Task A_rate_limit_status_retries_three_times_500ms_1s_2s_and_records_the_status_and_body(HttpStatusCode status)
     {
         var url = RecipeDiscoveryHost.SearchUrl("soup recipe", 1);
-        var handler = new FakeFeedHandler().RespondStatus(url, status);
+        var handler = new FakeFeedHandler().Respond(url, _ => new HttpResponseMessage(status)
+        {
+            Content = new StringContent("QPM Limit Exceeded\n\n  for key public " + new string('x', 400), Encoding.UTF8, "text/plain"),
+        });
         var (factory, throttle) = RecipeDiscoveryHost.Create(handler, extra: new Dictionary<string, string?> { ["DeepRecipes:Discovery:ApiKey"] = "public" });
         await using var _f = factory;
         var marginalia = factory.Services.GetRequiredService<MarginaliaDiscoveryService>();
 
         var outcome = await marginalia.SearchAsync("soup recipe", 1, null, CancellationToken.None);
 
-        Assert.Equal((false, true, (int)status, 3), (outcome.Succeeded, outcome.RateLimited, outcome.StatusCode, outcome.Attempts));
-        Assert.Equal(3, handler.RequestedUrls.Count(u => u == url));
-        Assert.Equal([TimeSpan.FromMilliseconds(500), TimeSpan.FromSeconds(1)], throttle.Delays);
+        Assert.Equal((false, true, (int)status, 4), (outcome.Succeeded, outcome.RateLimited, outcome.StatusCode, outcome.Attempts));
+        Assert.Equal(4, handler.RequestedUrls.Count(u => u == url));
+        Assert.Equal([TimeSpan.FromMilliseconds(500), TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(2)], throttle.Delays);
         Assert.NotNull(marginalia.RateLimitedSinceUtc);
-        Assert.Contains("DeepRecipes__Discovery__ApiKey", outcome.Error);
-        Assert.Contains("contact@marginalia-search.com", outcome.Error);
+        // The exact status and the start of the body, whitespace collapsed and truncated.
+        Assert.StartsWith($"Marginalia rate limited after 4 attempts: HTTP {(int)status}: QPM Limit Exceeded for key public xxx", outcome.Error);
+        Assert.EndsWith("…", outcome.Error);
+        Assert.True(outcome.Error!.Length < 300);
+        // The how-to-fix text stays on the service (shown by the UI banner).
+        Assert.Contains("DeepRecipes__Discovery__ApiKey", marginalia.RateLimitMessage);
+        Assert.Contains("contact@marginalia-search.com", marginalia.RateLimitMessage);
     }
 
     [Fact]
@@ -245,10 +253,12 @@ public class RecipeDiscoveryRunTests
 
         var query = Assert.Single(await factory.QueriesAsync());
         Assert.Equal((0, (DateTimeOffset?)null), (query.LastPageFetched, query.LastRunUtc));
-        Assert.Contains("DeepRecipes__Discovery__ApiKey", query.LastError);
+        Assert.Equal("Marginalia rate limited after 4 attempts: HTTP 503", query.LastError);
+        Assert.Null(result.Fallback);
 
         var status = await factory.CreateClient().GetFromJsonAsync<JsonElement>("/api/recipes/discovery-status");
         Assert.True(status.GetProperty("rateLimited").GetBoolean());
+        Assert.Equal("Marginalia rate limited after 4 attempts: HTTP 503", status.GetProperty("lastError").GetString());
         Assert.Contains("contact@marginalia-search.com", status.GetProperty("rateLimitMessage").GetString());
         Assert.Equal("soup recipe", status.GetProperty("nextQuery").GetString());
         Assert.Equal(1, status.GetProperty("nextQueryPage").GetInt32());
@@ -313,6 +323,82 @@ public class RecipeDiscoveryRunTests
         Assert.DoesNotContain(handler.RequestedUrls, u => u.Contains("private.test"));
         Assert.Equal(1, handler.RequestedUrls.Count(u => u == $"{Good}/"));
         Assert.Equal(1, (await factory.QueriesAsync()).Single().RecipesFound);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.TooManyRequests)]
+    [InlineData(HttpStatusCode.ServiceUnavailable)]
+    public async Task A_rate_limited_search_falls_back_to_Wiby_admits_its_hits_and_still_does_not_advance_the_page(HttpStatusCode status)
+    {
+        var wiby = "https://wiby.me/json/?q=soup%20recipe&p=1";
+        var handler = new FakeFeedHandler()
+            .RespondStatus(RecipeDiscoveryHost.SearchUrl("soup recipe", 1), status)
+            .RespondJson(wiby, $$"""[{"URL":"{{Good}}/recipes/soup/","Title":"Quiet soup","Snippet":"onion carrots"},{"URL":"{{Fat}}/recipes/soup/","Title":"Loud soup","Snippet":""}]""")
+            .RespondHtml($"{Good}/recipes/soup/", RecipeTestHost.CleanRecipe("Quiet soup", RecipeDiscoveryHost.Soup))
+            .RespondHtml($"{Good}/", RecipeDiscoveryHost.HomeWithFeed("/feed.xml"))
+            .RespondHtml($"{Fat}/recipes/soup/", RecipeTestHost.BloatedRecipe("Loud soup", RecipeDiscoveryHost.Soup));
+        var (factory, _) = RecipeDiscoveryHost.Create(handler, extra: new Dictionary<string, string?> { ["DeepRecipes:Discovery:WibyFallbackEnabled"] = "true" });
+        await using var _f = factory;
+
+        var result = await factory.RunAsync(RecipeRunMode.Manual);
+
+        Assert.True(result.RateLimited);
+        Assert.Equal(("Wiby", 2, 2), (result.Fallback, result.FallbackResults, result.CandidatesFound));
+        Assert.Equal((1, 2, 1, 0, 0), (result.RecipesAdmitted, result.PagesInspected, result.RejectedLowScore, result.RejectedNoRecipe, result.RejectedByRobots));
+        Assert.Equal(1, handler.RequestedUrls.Count(u => u == wiby));
+        Assert.Equal("good-kitchen.example.com", (await factory.WithDbAsync(db => db.RecipeDocuments.SingleAsync())).SourceDomain);
+
+        var query = Assert.Single(await factory.QueriesAsync());
+        Assert.Equal((0, (DateTimeOffset?)null), (query.LastPageFetched, query.LastRunUtc));
+        Assert.StartsWith($"Marginalia rate limited after 4 attempts: HTTP {(int)status}", query.LastError);
+    }
+
+    [Fact]
+    public async Task Zero_Marginalia_results_try_Wiby_and_a_run_that_admits_nothing_reports_why()
+    {
+        var wiby = "https://wiby.me/json/?q=soup%20recipe&p=1";
+        var handler = new FakeFeedHandler()
+            .RespondJson(RecipeDiscoveryHost.SearchUrl("soup recipe", 1), RecipeDiscoveryHost.ResultsJson())
+            .RespondJson(wiby, $$"""[{"URL":"{{Good}}/about/","Title":"About"},{"URL":"https://shy.example.org/soup/","Title":"Shy"},{"URL":"not a url"}]""")
+            .RespondHtml($"{Good}/about/", "<html><body><p>About us.</p></body></html>")
+            .DisallowAll("https://shy.example.org");
+        var (factory, _) = RecipeDiscoveryHost.Create(handler, extra: new Dictionary<string, string?> { ["DeepRecipes:Discovery:WibyFallbackEnabled"] = "true" });
+        await using var _f = factory;
+
+        var result = await factory.RunAsync(RecipeRunMode.Manual);
+
+        Assert.False(result.RateLimited);
+        Assert.Null(result.SearchError);
+        Assert.Equal(("Wiby", 2, 2), (result.Fallback, result.FallbackResults, result.CandidatesFound));
+        Assert.Equal((0, 1, 1, 1), (result.RecipesAdmitted, result.PagesInspected, result.RejectedNoRecipe, result.RejectedByRobots));
+        Assert.DoesNotContain("https://shy.example.org/soup/", handler.RequestedUrls);
+
+        var status = await factory.CreateClient().GetFromJsonAsync<JsonElement>("/api/recipes/discovery-status");
+        var last = status.GetProperty("lastResult");
+        Assert.Equal((2, 1, 1, 0), (last.GetProperty("candidatesFound").GetInt32(), last.GetProperty("rejectedByRobots").GetInt32(),
+            last.GetProperty("rejectedNoRecipe").GetInt32(), last.GetProperty("rejectedLowScore").GetInt32()));
+        Assert.True(status.GetProperty("wibyFallbackEnabled").GetBoolean());
+    }
+
+    [Fact]
+    public async Task Wiby_is_not_asked_when_Marginalia_answers_or_when_the_fallback_is_off()
+    {
+        var handler = new FakeFeedHandler()
+            .RespondJson(RecipeDiscoveryHost.SearchUrl("soup recipe", 1), RecipeDiscoveryHost.ResultsJson($"{Good}/about/"))
+            .RespondHtml($"{Good}/about/", "<html><body><p>About us.</p></body></html>");
+        var (factory, _) = RecipeDiscoveryHost.Create(handler, extra: new Dictionary<string, string?> { ["DeepRecipes:Discovery:WibyFallbackEnabled"] = "true" });
+        await using var _f = factory;
+
+        var result = await factory.RunAsync(RecipeRunMode.Manual);
+
+        Assert.Null(result.Fallback);
+        Assert.DoesNotContain(handler.RequestedUrls, u => u.Contains("wiby.me"));
+
+        var offHandler = new FakeFeedHandler().RespondStatus(RecipeDiscoveryHost.SearchUrl("soup recipe", 1), HttpStatusCode.TooManyRequests);
+        var (off, _) = RecipeDiscoveryHost.Create(offHandler);
+        await using var _o = off;
+        Assert.Null((await off.RunAsync(RecipeRunMode.Manual)).Fallback);
+        Assert.DoesNotContain(offHandler.RequestedUrls, u => u.Contains("wiby.me"));
     }
 
     [Fact]
@@ -670,4 +756,61 @@ public class RecipeDiscoverySchedulingTests
         Assert.Empty(handler.Requests);
         Assert.Null(await factory.Orchestrator().GetLastRunAsync(CancellationToken.None));
     }
+}
+
+public class WibyClientTests
+{
+    [Fact]
+    public void Parses_URL_Title_and_Snippet_and_drops_bad_or_duplicate_entries()
+    {
+        var json = """
+            [
+              {"URL":"http://wetleather.com/recipes/#top","Title":"  WetLeather Recipe Database ","Snippet":" Sourdough Biscuits ","Description":"x"},
+              {"URL":"http://wetleather.com/recipes/","Title":"Duplicate"},
+              {"URL":"https://nyx.example.net/~d/sourdough.html","Title":null,"Snippet":42},
+              {"URL":"ftp://files.example.com/recipe.txt","Title":"Not http"},
+              {"URL":"/relative/path","Title":"Relative"},
+              {"Title":"No URL"},
+              "not an object"
+            ]
+            """u8.ToArray();
+
+        var hits = WibyDiscoveryService.Parse(json);
+
+        Assert.Equal(
+            [
+                new MarginaliaResult("http://wetleather.com/recipes/", "WetLeather Recipe Database", "Sourdough Biscuits"),
+                new MarginaliaResult("https://nyx.example.net/~d/sourdough.html", "https://nyx.example.net/~d/sourdough.html", null),
+            ],
+            hits);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("not json")]
+    [InlineData("{\"results\":[]}")]
+    [InlineData("null")]
+    public void Anything_but_a_JSON_array_yields_no_hits(string body) =>
+        Assert.Empty(WibyDiscoveryService.Parse(Encoding.UTF8.GetBytes(body)));
+
+    [Fact]
+    public void Builds_an_escaped_https_url_and_only_accepts_an_https_base()
+    {
+        var on = new DeepRecipesOptions();
+        on.Normalize();
+        var service = new WibyDiscoveryService(null!, Options.Create(on), Microsoft.Extensions.Logging.Abstractions.NullLogger<WibyDiscoveryService>.Instance);
+        Assert.Equal("https://wiby.me/json/?q=pie%20%26%20mash&p=2", service.BuildUrl("pie & mash", 2));
+        Assert.True(service.Enabled);
+
+        var insecure = new DeepRecipesOptions { Discovery = { WibyBaseUrl = "http://wiby.me/" } };
+        insecure.Normalize();
+        Assert.Equal(MarginaliaDiscoveryOptions.DefaultWibyBaseUrl, insecure.Discovery.WibyBaseUrl);
+    }
+
+    [Theory]
+    [InlineData(429, "QPM Limit Exceeded", null, "HTTP 429: QPM Limit Exceeded")]
+    [InlineData(503, "", null, "HTTP 503")]
+    [InlineData(null, null, "Timeout", "Timeout")]
+    public void Failures_are_described_by_status_and_body(int? status, string? body, string? error, string expected) =>
+        Assert.Equal(expected, MarginaliaDiscoveryService.DescribeFailure(status, body is null ? null : Encoding.UTF8.GetBytes(body), error));
 }

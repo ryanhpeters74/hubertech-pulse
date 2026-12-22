@@ -7,6 +7,8 @@ import { decodeGrid, formatMHz, greatCircle, isGrid, normalizeGrid, routePath, t
 import { RfPage } from './rf-page';
 import { MAPLIBRE_LOADER, MapLibreModule, ReceiverMap } from './receiver-map';
 import { HOME_GRID_KEY } from './rf-store';
+import { worldPaths, worldProjection } from './world-atlas';
+import { project } from './rf-math';
 import { AUDIO_CONTEXT_FACTORY, AUDIO_TAG, SPECTRUM_TAG, WEB_SOCKET_FACTORY, parseAudio, parseSpectrum, serializeControl } from './live-stream';
 import { GridResult, LiveReceiver, LiveReceiverList, LiveReceiverStats, RfBand, RfConfig, RfLog, RfLogPage, StreamCapabilities, V3Check } from './rf.models';
 
@@ -404,6 +406,52 @@ describe('RfPage', () => {
     expect(el.querySelector('.matches .badge')?.textContent?.trim()).toBe('Dipole: No');
   });
 
+  it('keeps the Unit select in step with the state on load and on change, without repeating the mode name', async () => {
+    const fixture = await setup();
+    const el: HTMLElement = fixture.nativeElement;
+    const unit = el.querySelector('#v3-unit') as HTMLSelectElement;
+
+    // On load the select shows MHz (it used to show kHz while the result line computed in MHz).
+    expect(unit.value).toBe('MHz');
+    expect(unit.selectedOptions[0].textContent!.trim()).toBe('MHz');
+
+    unit.value = 'kHz';
+    unit.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    expect(unit.value).toBe('kHz');
+    (el.querySelector('#v3-freq') as HTMLInputElement).value = '144390';
+    el.querySelector('#v3-freq')!.dispatchEvent(new Event('input'));
+    (el.querySelector('#rf-panel-bench form') as HTMLFormElement).dispatchEvent(new Event('submit'));
+    const req = http.expectOne((r) => r.url === '/api/rf/v3-check');
+    expect(req.request.params.get('freqHz')).toBe('144390000');
+    req.flush({ frequencyHz: 144390000, supported: true, mode: 'Quadrature', modeLabel: 'Quadrature tuner mode', warnings: [], notes: [], bands: [aprs] } satisfies V3Check);
+    fixture.detectChanges();
+
+    expect(unit.value).toBe('kHz');
+    const verdict = el.querySelector('.verdict')!;
+    expect(verdict.textContent!.match(/Quadrature/g)).toHaveLength(1);
+    expect(verdict.querySelector('.muted')).toBeNull();
+    const match = el.querySelector('.matches li')!;
+    expect(match.querySelector('.match__text')!.textContent!.replace(/\s+/g, ' ').trim()).toMatch(/^APRS Tactical Tracker: APRS North America \(144\.390 MHz, \w+\)$/);
+
+    // Direct sampling adds information beyond the badge, so its label stays.
+    unit.value = 'MHz';
+    unit.dispatchEvent(new Event('change'));
+    (el.querySelector('#rf-panel-bench form') as HTMLFormElement).dispatchEvent(new Event('submit'));
+    http.expectOne((r) => r.url === '/api/rf/v3-check').flush({ frequencyHz: 7074000, supported: true, mode: 'DirectSampling', modeLabel: 'Q-branch direct sampling', warnings: [], notes: [], bands: [] } satisfies V3Check);
+    fixture.detectChanges();
+    expect(el.querySelector('.verdict .muted')!.textContent).toBe('Q-branch direct sampling');
+  });
+
+  it('draws offline coastlines on the Plot and lines up the grid inputs by their tops', async () => {
+    const fixture = await setup();
+    const el: HTMLElement = fixture.nativeElement;
+
+    expect(el.querySelectorAll('svg.map .map__land path').length).toBeGreaterThan(150);
+    expect(el.querySelector('svg.map .map__borders')!.getAttribute('d')).toMatch(/^M/);
+    expect(el.querySelector('#qth-home')!.closest('.row')!.classList).toContain('row--top');
+  });
+
   it('sends integer Hz for the selected kHz, MHz or GHz unit', async () => {
     const fixture = await setup();
     const el: HTMLElement = fixture.nativeElement;
@@ -777,7 +825,15 @@ describe('ReceiverMap', () => {
 
   it('draws the offline SVG and never loads the library when no style URL is set', async () => {
     const loader = vi.fn(async () => fakeLibrary);
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
     const { el } = await mount('', loader);
+
+    // Bundled coastlines: land and borders are drawn under the pins without any request.
+    expect(el.querySelectorAll('svg.world .land path').length).toBeGreaterThan(150);
+    expect(el.querySelector('svg.world path.borders')!.getAttribute('d')!.length).toBeGreaterThan(1000);
+    expect(el.querySelector('svg.world .land')!.getAttribute('aria-hidden')).toBe('true');
+    expect(fetchSpy).not.toHaveBeenCalled();
+    fetchSpy.mockRestore();
 
     expect(loader).not.toHaveBeenCalled();
     expect(el.querySelector('svg.world')).not.toBeNull();
@@ -842,5 +898,28 @@ describe('live-stream wire format', () => {
 
     expect(serializeControl({ type: 'setBandwidth', low: -2700, high: -50 })).toBe('{"type":"setBandwidth","low":-2700,"high":-50}');
     expect(serializeControl({ type: 'setAudioEnabled', enabled: true })).toBe('{"type":"setAudioEnabled","enabled":true}');
+  });
+});
+
+describe('world-atlas offline layer', () => {
+  it('decodes bundled Natural Earth countries onto the same 360 x 180 box as the pins', () => {
+    const world = worldPaths();
+
+    expect(world.land.length).toBeGreaterThan(150);
+    expect(world.land.every((c) => c.d.startsWith('M'))).toBe(true);
+    expect(world.land.map((c) => c.name)).toContain('Australia');
+    expect(world.borders.startsWith('M')).toBe(true);
+    expect(worldPaths()).toBe(world);
+
+    const projection = worldProjection();
+    for (const [lon, lat] of [[-74.006, 40.7128], [151.2093, -33.8688], [0, 0], [-180, 90], [180, -90]]) {
+      const [x, y] = projection([lon, lat])!;
+      const pin = project({ lat, lon });
+      expect(x).toBeCloseTo(pin.x, 6);
+      expect(y).toBeCloseTo(pin.y, 6);
+    }
+    const bounds = world.land.flatMap((c) => [...c.d.matchAll(/-?\d+(?:\.\d+)?/g)].map((m) => Number(m[0])));
+    expect(Math.min(...bounds)).toBeGreaterThanOrEqual(0);
+    expect(Math.max(...bounds)).toBeLessThanOrEqual(360);
   });
 });

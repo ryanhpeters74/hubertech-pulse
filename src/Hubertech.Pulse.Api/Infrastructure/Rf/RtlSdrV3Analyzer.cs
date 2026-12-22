@@ -57,7 +57,7 @@ public static class RtlSdrV3Analyzer
             return new V3CheckResult(frequencyHz, true, V3TunerModes.DirectSampling, "Q-branch direct sampling", warnings, notes);
         }
 
-        notes.Add("Quadrature tuner mode (R820T2/R860).");
+        notes.Add("Tuned by the R820T2/R860 tuner; no direct sampling needed.");
         notes.Add("2.4 MSPS is the maximum stable continuous sample rate (about 4.8 MB/s over USB).");
         notes.Add("1 PPM TCXO: little frequency correction is needed.");
         if (Math.Abs(frequencyHz - HydrogenLineHz) <= HydrogenLineMarginHz)

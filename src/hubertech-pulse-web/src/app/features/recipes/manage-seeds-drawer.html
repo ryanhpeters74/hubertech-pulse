@@ -35,6 +35,16 @@
           <p class="hint">Searches use Marginalia's shared <code>public</code> key, which is often busy. A free non-commercial key from contact&#64;marginalia-search.com goes in <code>DeepRecipes__Discovery__ApiKey</code>.</p>
         }
       }
+      @if (d?.lastResult; as last) {
+        @if (last.query) {
+          <p class="hint" data-testid="last-run-funnel">
+            Last search “{{ last.query }}”: <span class="num">{{ last.candidatesFound }}</span> candidates,
+            <span class="num">{{ last.pagesInspected }}</span> inspected, <span class="num">{{ last.recipesAdmitted }}</span> admitted;
+            rejected <span class="num">{{ last.rejectedByRobots }}</span> by robots.txt, <span class="num">{{ last.rejectedNoRecipe }}</span> without a recipe,
+            <span class="num">{{ last.rejectedLowScore }}</span> below the bar@if (last.quarantined) {; <span class="num">{{ last.quarantined }}</span> sites quarantined}.
+          </p>
+        }
+      }
       <p class="hint">Every fetch honours robots.txt and waits 2 seconds between requests to the same site.</p>
     </section>
 

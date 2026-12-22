@@ -48,6 +48,7 @@ public class PulseApiFactory : WebApplicationFactory<Program>
         builder.UseSetting("DeepRecipes:SeedBuiltInSources", "false");
         builder.UseSetting("DeepRecipes:AutoDiscoverOnStartup", "false");
         builder.UseSetting("DeepRecipes:LinkGraph:Enabled", "false");
+        builder.UseSetting("DeepRecipes:Discovery:WibyFallbackEnabled", "false");
         builder.UseSetting("RfBench:AutoDiscoverOnStartup", "false");
         foreach (var (key, value) in Settings)
         {

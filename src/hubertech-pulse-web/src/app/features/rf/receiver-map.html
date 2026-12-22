@@ -17,6 +17,8 @@
       <title id="rx-map-title">World map of public web receivers</title>
       <desc id="rx-map-desc">{{ description() }}</desc>
       <rect class="sea" x="0" y="0" width="360" height="180" />
+      <g class="land" aria-hidden="true">@for (c of world.land; track c.id) { <path [attr.d]="c.d" /> }</g>
+      <path class="borders" aria-hidden="true" [attr.d]="world.borders" />
       @for (lat of lats; track lat) { <line class="grid" [class.grid--major]="lat === 0" x1="0" x2="360" [attr.y1]="90 - lat" [attr.y2]="90 - lat" /> }
       @for (lon of lons; track lon) { <line class="grid" [class.grid--major]="lon === 0" y1="0" y2="180" [attr.x1]="lon + 180" [attr.x2]="lon + 180" /> }
       @if (homePin(); as h) { <rect class="home" [attr.x]="h.x - pinRadius()" [attr.y]="h.y - pinRadius()" [attr.width]="pinRadius() * 2" [attr.height]="pinRadius() * 2" /> }

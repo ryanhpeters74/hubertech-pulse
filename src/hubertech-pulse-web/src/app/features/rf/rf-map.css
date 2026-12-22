@@ -1,5 +1,7 @@
 .map { display: block; width: 100%; height: auto; border: 1px solid var(--color-border-strong); border-radius: var(--radius-md); }
 .map__sea { fill: var(--color-surface); }
+.map__land path { fill: var(--color-land); stroke: none; }
+.map__borders { fill: none; stroke: var(--color-land-border); stroke-width: 0.4; stroke-linejoin: round; }
 .map__grid { stroke: var(--color-hairline); stroke-width: 0.4; }
 .map__grid--major { stroke: var(--color-border-strong); stroke-width: 0.6; }
 .map__route { fill: none; stroke: var(--color-text-muted); stroke-width: 0.6; stroke-dasharray: 2 1.2; }

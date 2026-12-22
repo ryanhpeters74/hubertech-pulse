@@ -19,8 +19,8 @@ import { DIPOLE_BADGES, FrequencyUnit, MODE_BADGES, V3Check } from './rf.models'
         </div>
         <div class="field">
           <label for="v3-unit">Unit</label>
-          <select id="v3-unit" class="input" [value]="unit()" (change)="unit.set($any($event.target).value)">
-            @for (u of units; track u) { <option [value]="u">{{ u }}</option> }
+          <select id="v3-unit" class="input" (change)="unit.set($any($event.target).value)">
+            @for (u of units; track u) { <option [value]="u" [selected]="u === unit()">{{ u }}</option> }
           </select>
         </div>
         <button type="submit" class="btn btn--primary">Check</button>
@@ -29,10 +29,10 @@ import { DIPOLE_BADGES, FrequencyUnit, MODE_BADGES, V3Check } from './rf.models'
 
       @if (result(); as r) {
         <div class="result">
-          <p>
-            <span class="num">{{ mhz(r.frequencyHz) }} MHz</span> (<span class="num">{{ r.frequencyHz }}</span> Hz):
+          <p class="verdict">
+            <span><span class="num">{{ mhz(r.frequencyHz) }} MHz</span> (<span class="num">{{ r.frequencyHz }}</span> Hz):</span>
             <span class="badge" [class]="badges[r.mode].badge">{{ badges[r.mode].label }}</span>
-            <span class="muted">{{ r.modeLabel }}</span>
+            @if (modeDetail(r); as detail) { <span class="muted">{{ detail }}</span> }
           </p>
           @if (r.warnings.length) {
             <ul class="advisories" aria-label="Hardware warnings">
@@ -49,9 +49,9 @@ import { DIPOLE_BADGES, FrequencyUnit, MODE_BADGES, V3Check } from './rf.models'
             <ul class="matches">
               @for (b of r.bands; track b.id) {
                 <li>
-                  <strong>{{ b.moduleName }}</strong>: {{ b.label }} (<span class="num">{{ range(b.startHz, b.endHz) }} MHz</span>, {{ b.modulation }})
+                  <span class="match__text"><strong>{{ b.moduleName }}</strong>: {{ b.label }} (<span class="num">{{ range(b.startHz, b.endHz) }} MHz</span>, {{ b.modulation }})</span>
                   <span class="badge" [class]="dipole(b.dipoleSuitability)">Dipole: {{ b.dipoleSuitability }}</span>
-                  @if (b.notes) { <span class="muted"> {{ b.notes }}</span> }
+                  @if (b.notes) { <span class="muted">{{ b.notes }}</span> }
                 </li>
               }
             </ul>
@@ -77,6 +77,12 @@ export class V3CheckPanel {
   protected readonly error = signal('');
   protected readonly mhz = formatMHz;
   protected readonly range = formatRange;
+
+  /** The server's mode label, unless it only repeats the badge ("Quadrature" / "Quadrature tuner mode"). */
+  protected modeDetail(r: V3Check): string | null {
+    const label = MODE_BADGES[r.mode].label.toLowerCase();
+    return r.modeLabel && !r.modeLabel.toLowerCase().startsWith(label) ? r.modeLabel : null;
+  }
 
   protected dipole(value: string): string {
     return DIPOLE_BADGES[value] ?? 'badge--neutral';

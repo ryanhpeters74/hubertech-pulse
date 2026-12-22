@@ -3,7 +3,7 @@ import { Subscription, switchMap, timer } from 'rxjs';
 import { AnnouncerService } from '../../core/announcer.service';
 import { errorMessage } from '../../core/api-errors';
 import { RecipesApiService } from './recipes-api.service';
-import { CrawlStatus, DiscoverInput, DiscoveryStatus, RecipeSeed, RecipeStats, describeCrawl, describeDiscovery } from './recipes.models';
+import { CrawlStatus, DiscoverInput, DiscoveryStatus, RecipeSeed, RecipeStats, describeCrawl, describeDiscovery, discoveryBanner } from './recipes.models';
 
 export const CRAWL_POLL_MS = 1500;
 export const DISCOVERY_POLL_MS = 2000;
@@ -22,11 +22,8 @@ export class RecipesStore {
   readonly isCrawling = computed(() => this.crawls().length > 0);
   readonly discovery = signal<DiscoveryStatus | null>(null);
   readonly isDiscovering = computed(() => this.discovery()?.isRunning ?? false);
-  /** The Marginalia 503 banner: only for the shared public key, which is where a private key helps. */
-  readonly showRateLimitBanner = computed(() => {
-    const d = this.discovery();
-    return !!d && d.rateLimited && d.usesPublicKey;
-  });
+  /** Inline discovery banner: rate limiting (key advice for the shared public key), the last search error, or a run that admitted nothing. */
+  readonly banner = computed(() => discoveryBanner(this.discovery()));
   /** Sources that need a look: enabled ones with errors, plus quarantined ones. */
   readonly attentionCount = computed(() => {
     const s = this.stats();

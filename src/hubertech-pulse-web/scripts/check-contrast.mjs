@@ -33,6 +33,8 @@ const checks = [
   { fg: 'danger', bg: 'surface', min: 4.5 },
   { fg: 'on-accent', bg: 'accent', min: 4.5 },
   ...['border-strong', 'focus'].flatMap((fg) => backgrounds.map((bg) => ({ fg, bg, min: 3 }))),
+  // Map pins and markers drawn over offline land polygons (non-text graphics).
+  ...['success', 'warning', 'text-muted', 'accent', 'text'].map((fg) => ({ fg, bg: 'land', min: 3 })),
 ];
 
 let failures = 0;

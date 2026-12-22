@@ -25,6 +25,8 @@
   --color-danger: #ef4444;
   --color-danger-text: #f87171; /* danger used as text on elevated surfaces */
 
+  --color-land: #2a3649; /* offline map land: every pin colour keeps >= 3:1 on it */
+  --color-land-border: #46566f; /* decorative country borders */
   --color-accent-soft: rgb(56 189 248 / 0.12);
   --shadow-elevated: 0 12px 40px rgb(0 0 0 / 0.5);
   --backdrop: rgb(2 6 12 / 0.72);
@@ -50,6 +52,8 @@
   --color-danger: #b91c1c;
   --color-danger-text: #b91c1c;
 
+  --color-land: #dbe3ec;
+  --color-land-border: #a9b6c6;
   --color-accent-soft: rgb(3 105 161 / 0.08);
   --shadow-elevated: 0 12px 40px rgb(15 23 42 / 0.16);
   --backdrop: rgb(15 23 42 / 0.45);

@@ -61,6 +61,17 @@ public sealed class MarginaliaDiscoveryOptions
     public double MinAntiSeoScoreToAdmit { get; set; } = 45;
     public List<string> StarterQueries { get; set; } = [];
 
+    public const string DefaultWibyBaseUrl = "https://wiby.me";
+
+    /// <summary>
+    /// When Marginalia is rate limited, fails or returns nothing usable, ask Wiby (keyless, small-web search) for the
+    /// same query and page. Hits go through the same safety, robots.txt and ranking checks.
+    /// </summary>
+    public bool WibyFallbackEnabled { get; set; } = true;
+
+    /// <summary>HTTPS only; anything else falls back to <see cref="DefaultWibyBaseUrl"/>.</summary>
+    public string WibyBaseUrl { get; set; } = DefaultWibyBaseUrl;
+
     public bool UsesPublicKey => string.IsNullOrWhiteSpace(ApiKey) || ApiKey.Trim() == PublicKey;
 }
 
@@ -113,6 +124,9 @@ public sealed class DeepRecipesOptions
     {
         var d = Discovery;
         d.BaseUrl = IsHttpsUrl(d.BaseUrl) ? d.BaseUrl.Trim().TrimEnd('/') : MarginaliaDiscoveryOptions.DefaultBaseUrl;
+        d.WibyBaseUrl = Uri.TryCreate(d.WibyBaseUrl?.Trim(), UriKind.Absolute, out var wiby) && wiby.Scheme == Uri.UriSchemeHttps
+            ? d.WibyBaseUrl.Trim().TrimEnd('/')
+            : MarginaliaDiscoveryOptions.DefaultWibyBaseUrl;
         d.ApiKey = string.IsNullOrWhiteSpace(d.ApiKey) ? MarginaliaDiscoveryOptions.PublicKey : d.ApiKey.Trim();
         d.DefaultCount = Math.Clamp(d.DefaultCount, 1, 100);
         d.TimeoutMs = Math.Clamp(d.TimeoutMs, 50, 250);

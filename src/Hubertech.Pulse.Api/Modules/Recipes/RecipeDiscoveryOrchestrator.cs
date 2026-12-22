@@ -28,7 +28,14 @@ public sealed record RecipeDiscoveryRunResult(
     bool Cancelled,
     string? Error,
     DateTimeOffset StartedUtc,
-    DateTimeOffset FinishedUtc);
+    DateTimeOffset FinishedUtc,
+    int CandidatesFound = 0,
+    int RejectedByRobots = 0,
+    int RejectedNoRecipe = 0,
+    int RejectedLowScore = 0,
+    string? SearchError = null,
+    string? Fallback = null,
+    int FallbackResults = 0);
 
 /// <summary>What a run does: everything (scheduled), discovery only (user request), or only the source refresh.</summary>
 public enum RecipeRunMode
@@ -56,6 +63,7 @@ public enum RecipeRunMode
 public sealed class RecipeDiscoveryOrchestrator(
     IServiceScopeFactory scopeFactory,
     MarginaliaDiscoveryService marginalia,
+    WibyDiscoveryService wiby,
     RecipeCrawlService crawler,
     RecipeFetcher fetcher,
     RobotsTxtChecker robots,
@@ -247,6 +255,13 @@ public sealed class RecipeDiscoveryOrchestrator(
         public int SourcesRefreshed;
         public int Healed;
         public int Quarantined;
+        public int CandidatesFound;
+        public int RejectedByRobots;
+        public int RejectedNoRecipe;
+        public int RejectedLowScore;
+        public string? SearchError;
+        public string? Fallback;
+        public int FallbackResults;
     }
 
     private sealed record LinkSource(Uri PageUri, string Html);
@@ -285,14 +300,22 @@ public sealed class RecipeDiscoveryOrchestrator(
                     {
                         error = search.Error;
                     }
+                    counters.SearchError = search.Error;
+
+                    var hits = search.Results;
+                    if (wiby.Enabled && (!search.Succeeded || hits.Count == 0))
+                    {
+                        hits = await WibyFallbackAsync(search, counters, ct);
+                    }
+                    counters.CandidatesFound = hits.Count;
 
                     var linkSources = new List<LinkSource>();
-                    if (search.Results.Count > 0)
+                    if (hits.Count > 0)
                     {
                         SetPhase("Reading pages");
                         try
                         {
-                            await AdmitAsync(search.Results, counters, linkSources, ct);
+                            await AdmitAsync(hits, counters, linkSources, ct);
                         }
                         finally
                         {
@@ -351,7 +374,8 @@ public sealed class RecipeDiscoveryOrchestrator(
         var result = new RecipeDiscoveryRunResult(query, page, counters.SearchResults, counters.PagesInspected,
             counters.RecipesAdmitted, counters.SourcesAdded, counters.SourcesPromoted, counters.LinkCandidates,
             counters.CandidatesProbed, counters.SourcesRefreshed, counters.Healed, counters.Quarantined, rateLimited,
-            cancelled, error, started, timeProvider.GetUtcNow());
+            cancelled, error, started, timeProvider.GetUtcNow(), counters.CandidatesFound, counters.RejectedByRobots,
+            counters.RejectedNoRecipe, counters.RejectedLowScore, counters.SearchError, counters.Fallback, counters.FallbackResults);
         LastResult = result;
         activity.Complete(ModuleKey, Describe(result));
         return result;
@@ -368,7 +392,8 @@ public sealed class RecipeDiscoveryOrchestrator(
         var parts = new List<string>();
         if (r.Query is not null)
         {
-            parts.Add(r.RateLimited ? "Marginalia was rate limited" : $"{r.RecipesAdmitted} new {(r.RecipesAdmitted == 1 ? "recipe" : "recipes")} from “{r.Query}”");
+            parts.Add(r.RateLimited && r.Fallback is null ? "Marginalia was rate limited" : $"{r.RecipesAdmitted} new {(r.RecipesAdmitted == 1 ? "recipe" : "recipes")} from “{r.Query}”");
+            if (r.Fallback is not null) parts.Add($"{r.FallbackResults} {(r.FallbackResults == 1 ? "hit" : "hits")} from {r.Fallback}");
         }
         if (r.SourcesAdded > 0) parts.Add($"{r.SourcesAdded} new {(r.SourcesAdded == 1 ? "site" : "sites")}");
         if (r.LinkCandidates > 0) parts.Add($"{r.LinkCandidates} queued from links");
@@ -521,6 +546,23 @@ public sealed class RecipeDiscoveryOrchestrator(
         return (state.Id, outcome);
     }
 
+    /// <summary>Asks Wiby for the same query and page; never advances the Marginalia rotation.</summary>
+    private async Task<IReadOnlyList<MarginaliaResult>> WibyFallbackAsync(MarginaliaSearchOutcome search, RunCounters counters, CancellationToken ct)
+    {
+        activity.Report(ModuleKey, message: $"Searching Wiby for “{search.Query}” (page {search.Page})");
+        var outcome = await wiby.SearchAsync(search.Query, search.Page, ct);
+        counters.Fallback = "Wiby";
+        counters.FallbackResults = outcome.Results.Count;
+        if (!outcome.Succeeded)
+        {
+            counters.SearchError = counters.SearchError is null ? outcome.Error : $"{counters.SearchError} {outcome.Error}";
+        }
+        activity.Report(ModuleKey, message: outcome.Succeeded ? $"Wiby found {outcome.Results.Count} pages for “{search.Query}”" : outcome.Error,
+            discovered: outcome.Results.Count);
+        var known = search.Results.Select(r => r.Url).ToHashSet(StringComparer.Ordinal);
+        return [.. search.Results, .. outcome.Results.Where(r => known.Add(r.Url))];
+    }
+
     private async Task AddRecipesFoundAsync(Guid? queryId, int admitted, CancellationToken ct)
     {
         if (queryId is not { } id || admitted == 0)
@@ -567,8 +609,13 @@ public sealed class RecipeDiscoveryOrchestrator(
                 continue;
             }
             var check = await validator.ValidateAsync(result.Url, ct);
-            if (!check.IsAllowed || check.Uri is null || !await robots.IsAllowedAsync(check.Uri, ct))
+            if (!check.IsAllowed || check.Uri is null)
             {
+                continue;
+            }
+            if (!await robots.IsAllowedAsync(check.Uri, ct))
+            {
+                counters.RejectedByRobots++;
                 continue;
             }
 
@@ -584,8 +631,13 @@ public sealed class RecipeDiscoveryOrchestrator(
             {
                 continue;
             }
-            if (!page.IsSuccess || page.MediaType is not (null or "text/html" or "application/xhtml+xml"))
+            if (!page.IsSuccess)
             {
+                continue;
+            }
+            if (page.MediaType is not (null or "text/html" or "application/xhtml+xml"))
+            {
+                counters.RejectedNoRecipe++;
                 continue;
             }
 
@@ -593,6 +645,7 @@ public sealed class RecipeDiscoveryOrchestrator(
             var extraction = RecipeExtractor.Extract(html, page.FinalUri);
             if (extraction.Recipe is not { Ingredients.Count: > 0, Instructions.Count: > 0 })
             {
+                counters.RejectedNoRecipe++;
                 continue;
             }
             var canonical = new Uri(extraction.CanonicalUrl);
@@ -609,6 +662,7 @@ public sealed class RecipeDiscoveryOrchestrator(
             }
             if (score < minAdmit)
             {
+                counters.RejectedLowScore++;
                 continue;
             }
 

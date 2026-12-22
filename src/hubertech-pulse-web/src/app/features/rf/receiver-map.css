@@ -5,13 +5,15 @@
 .gl { width: 100%; aspect-ratio: 2 / 1; }
 .gl--hidden { position: absolute; inset: 0; visibility: hidden; }
 .sea { fill: var(--color-surface); }
+.land path { fill: var(--color-land); stroke: none; }
+.borders { fill: none; stroke: var(--color-land-border); stroke-width: 0.5; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
 .grid { stroke: var(--color-hairline); stroke-width: 0.4; vector-effect: non-scaling-stroke; }
 .grid--major { stroke: var(--color-border-strong); }
 .home { fill: var(--color-accent); stroke: var(--color-text); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .pin { stroke: var(--color-surface); stroke-width: 1; vector-effect: non-scaling-stroke; cursor: pointer; }
 .pin--open { fill: var(--color-success); }
 .pin--full { fill: var(--color-warning); }
-.pin--offline { fill: var(--color-text-muted); fill-opacity: 0.7; }
+.pin--offline { fill: var(--color-text-muted); }
 .pin--hovered, .pin--selected { stroke: var(--color-text); stroke-width: 2.5; fill-opacity: 1; }
 .map-tools { position: absolute; top: var(--space-2); right: var(--space-2); z-index: 1; display: flex; gap: var(--space-1); }
 .tool {

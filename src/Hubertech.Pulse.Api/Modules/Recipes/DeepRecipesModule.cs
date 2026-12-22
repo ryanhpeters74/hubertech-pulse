@@ -40,6 +40,7 @@ public static class DeepRecipesModule
         // Web discovery: Marginalia goes through ResilientHttpFetcher (registered by the discovery module).
         services.TryAddSingleton<DiscoveryThrottle>();
         services.AddSingleton<MarginaliaDiscoveryService>();
+        services.AddSingleton<WibyDiscoveryService>();
         services.AddSingleton<RecipeDiscoveryOrchestrator>();
         services.AddHostedService(sp => sp.GetRequiredService<RecipeDiscoveryOrchestrator>());
 

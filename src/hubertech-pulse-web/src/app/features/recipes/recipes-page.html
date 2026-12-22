@@ -14,14 +14,30 @@
   </div>
 </div>
 
-@if (store.showRateLimitBanner()) {
-  <div class="banner">
-    <p class="banner__title"><span aria-hidden="true">⚠</span> Marginalia's shared public search key is busy (rate limited)</p>
-    <p>
-      The web search was skipped this time; refreshing your existing sources kept running. For reliable discovery, ask for a free
-      non-commercial API key at <a href="mailto:contact@marginalia-search.com">contact&#64;marginalia-search.com</a>, then set the
-      environment variable <code>DeepRecipes__Discovery__ApiKey</code> and restart Pulse.
-    </p>
+@if (store.banner(); as b) {
+  <div class="banner" data-testid="discovery-banner">
+    <p class="banner__title"><span aria-hidden="true">⚠</span> {{ b.title }}</p>
+    @if (b.keyAdvice) {
+      <p>
+        Marginalia (HTTP 429 or 503) was retried 3 times and then skipped; refreshing your existing sources kept running. For reliable
+        discovery, ask for a free non-commercial API key at <a href="mailto:contact@marginalia-search.com">contact&#64;marginalia-search.com</a>,
+        then set the environment variable <code>DeepRecipes__Discovery__ApiKey</code> and restart Pulse.
+      </p>
+    } @else if (b.rateLimited) {
+      <p>Discovery will try again on its next run. Refreshing your existing sources kept running.</p>
+    }
+    @if (b.fallback) { <p>{{ b.fallback }}</p> }
+    @if (b.error) { <p>Last search error: <code data-testid="discovery-error">{{ b.error }}</code></p> }
+    @if (b.zeroRun; as z) {
+      <p>Where the candidates went:</p>
+      <ul class="banner__funnel" data-testid="discovery-funnel">
+        <li><span class="num">{{ z.candidatesFound }}</span> candidates found</li>
+        <li><span class="num">{{ z.pagesInspected }}</span> pages inspected</li>
+        <li><span class="num">{{ z.rejectedByRobots }}</span> blocked by robots.txt</li>
+        <li><span class="num">{{ z.rejectedNoRecipe }}</span> without a recipe</li>
+        <li><span class="num">{{ z.rejectedLowScore }}</span> below the anti-SEO bar</li>
+      </ul>
+    }
   </div>
 }
 

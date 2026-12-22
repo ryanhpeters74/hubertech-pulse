@@ -67,6 +67,16 @@ export interface DiscoveryRunResult {
   error: string | null;
   startedUtc: string;
   finishedUtc: string;
+  /** Search hits handed to admission (Marginalia plus any Wiby fallback hits). */
+  candidatesFound: number;
+  rejectedByRobots: number;
+  rejectedNoRecipe: number;
+  rejectedLowScore: number;
+  /** "HTTP 429: QPM Limit Exceeded" style detail of a failed or rate-limited search, if any. */
+  searchError: string | null;
+  /** 'Wiby' when the keyless fallback was asked, else null. */
+  fallback: string | null;
+  fallbackResults: number;
 }
 
 export interface DiscoveryStatus {
@@ -87,6 +97,40 @@ export interface DiscoveryStatus {
   discoveryIntervalHours: number;
   crawlIntervalHours: number;
   linkGraphEnabled: boolean;
+  /** The newest search problem (this session's last run, else one stored on a query). */
+  lastError: string | null;
+  wibyFallbackEnabled: boolean;
+}
+
+/** What the inline discovery banner says; null hides it. */
+export interface DiscoveryBanner {
+  title: string;
+  /** Show the "get your own Marginalia key" advice (shared public key only). */
+  keyAdvice: boolean;
+  rateLimited: boolean;
+  error: string | null;
+  /** The last run's funnel when it searched and admitted nothing. */
+  zeroRun: DiscoveryRunResult | null;
+  fallback: string | null;
+}
+
+export function discoveryBanner(d: DiscoveryStatus | null): DiscoveryBanner | null {
+  if (!d) return null;
+  const last = d.lastResult;
+  const zeroRun = last && last.query && !last.cancelled && last.recipesAdmitted === 0 ? last : null;
+  const error = d.lastError || null;
+  if (!d.rateLimited && !error && !zeroRun) return null;
+  const fallback = last?.fallback ? `${last.fallback} (keyless fallback) returned ${last.fallbackResults} ${last.fallbackResults === 1 ? 'page' : 'pages'}.` : null;
+  return {
+    title: d.rateLimited
+      ? d.usesPublicKey ? "Marginalia's shared public search key is busy (rate limited)" : 'Marginalia is rate limiting your API key'
+      : zeroRun ? `The last discovery run added no recipes for “${zeroRun.query}”` : 'The last web search had a problem',
+    keyAdvice: d.rateLimited && d.usesPublicKey,
+    rateLimited: d.rateLimited,
+    error,
+    zeroRun,
+    fallback,
+  };
 }
 
 export interface CrawlStatus {
@@ -246,7 +290,7 @@ export const VIA_LABELS: Record<string, string> = {
 
 export function describeDiscovery(r: DiscoveryRunResult): string {
   const parts: string[] = [];
-  if (r.rateLimited) parts.push('Marginalia was busy (rate limited), so no new pages were searched');
+  if (r.rateLimited && !r.fallback) parts.push('Marginalia was busy (rate limited), so no new pages were searched');
   else if (r.query) parts.push(`${r.recipesAdmitted} new ${r.recipesAdmitted === 1 ? 'recipe' : 'recipes'} for “${r.query}”`);
   if (r.sourcesAdded) parts.push(`${r.sourcesAdded} new ${r.sourcesAdded === 1 ? 'site' : 'sites'}`);
   if (r.linkCandidates) parts.push(`${r.linkCandidates} queued from links`);

@@ -38,7 +38,9 @@ public sealed record RecipeDiscoveryStatusDto(
     bool AutoDiscoverOnStartup,
     double DiscoveryIntervalHours,
     double CrawlIntervalHours,
-    bool LinkGraphEnabled);
+    bool LinkGraphEnabled,
+    string? LastError = null,
+    bool WibyFallbackEnabled = false);
 
 public sealed record OpmlRejectionDto(string? Name, string Url, string Reason);
 
@@ -452,12 +454,17 @@ public static class RecipeEndpoints
             ? lastRun is { } last ? last + options.DiscoveryInterval : null
             : null;
         var rateLimited = marginalia.RateLimitedSinceUtc is not null;
+        // The newest problem: this session's last run, else the error stored on a query (survives a restart).
+        var lastResult = orchestrator.LastResult;
+        var lastError = lastResult is not null
+            ? lastResult.Error ?? lastResult.SearchError
+            : (await db.RecipeDiscoveryQueries.AsNoTracking().Where(q => q.LastError != null).Select(q => q.LastError).ToListAsync(ct)).FirstOrDefault();
         return new RecipeDiscoveryStatusDto(
             orchestrator.IsRunning, orchestrator.CurrentPhase, lastRun, nextRun, orchestrator.LastResult,
             rateLimited, rateLimited ? marginalia.RateLimitMessage : null, marginalia.UsesPublicKey,
             nextQuery, (next?.LastPageFetched ?? 0) + 1, Math.Max(queryCount, options.Discovery.StarterQueries.Count), byState,
             autoEnabled, options.AutoDiscoverOnStartup, options.DiscoveryIntervalHours, options.CrawlIntervalHours,
-            options.LinkGraph.Enabled);
+            options.LinkGraph.Enabled, lastError, options.Discovery.WibyFallbackEnabled);
     }
 
     // ---------------------------------------------------------------- Recipes

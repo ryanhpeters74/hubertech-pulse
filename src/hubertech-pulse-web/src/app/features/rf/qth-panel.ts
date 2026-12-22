@@ -13,7 +13,7 @@ import { GridResult } from './rf.models';
   template: `
     <section class="panel card" aria-labelledby="qth-heading">
       <h2 id="qth-heading">QTH calculator</h2>
-      <div class="row">
+      <div class="row row--top">
         <div class="field grow">
           <label for="qth-home">Home grid</label>
           <input id="qth-home" class="input mono" autocomplete="off" spellcheck="false" maxlength="6" placeholder="FN31pr"

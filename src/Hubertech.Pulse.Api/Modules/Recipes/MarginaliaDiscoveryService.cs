@@ -1,4 +1,6 @@
+using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Hubertech.Pulse.Api.Infrastructure.Discovery;
 using Hubertech.Pulse.Api.Modules.Autodesk;
 using Hubertech.Pulse.Api.Persistence;
@@ -7,6 +9,7 @@ using Microsoft.Extensions.Options;
 
 namespace Hubertech.Pulse.Api.Modules.Recipes;
 
+/// <summary>One search hit (from Marginalia, or from the Wiby fallback).</summary>
 public sealed record MarginaliaResult(string Url, string Title, string? Description);
 
 /// <summary>One search: the query and page asked for, what came back, and whether the API was rate limiting.</summary>
@@ -19,7 +22,8 @@ public sealed record MarginaliaSearchOutcome(
 /// small, non-commercial sites. Requests go through <see cref="ResilientHttpFetcher"/> (SSRF checks, size and time
 /// limits); the <c>API-Key</c> header is sent to the API host only.
 /// <para>HTTP 429 or 503 means the key's rate-limit pool is exhausted (common with the shared <c>public</c> key): the
-/// request is retried after 500 ms and 1 s (3 attempts in all), then reported as <see cref="MarginaliaSearchOutcome.RateLimited"/>.</para>
+/// request is retried up to 3 times, after 500 ms, 1 s and 2 s (4 attempts in all), then reported as
+/// <see cref="MarginaliaSearchOutcome.RateLimited"/> with the HTTP status and the start of the response body.</para>
 /// </summary>
 public sealed class MarginaliaDiscoveryService(
     ResilientHttpFetcher fetcher,
@@ -28,11 +32,15 @@ public sealed class MarginaliaDiscoveryService(
     TimeProvider timeProvider,
     ILogger<MarginaliaDiscoveryService> logger)
 {
-    public const int MaxAttempts = 3;
+    /// <summary>The first request plus up to 3 retries.</summary>
+    public const int MaxAttempts = 4;
+
+    /// <summary>How much of an error response body is kept for diagnostics.</summary>
+    public const int MaxErrorBodyChars = 200;
     public const int MaxPage = 100;
     public const long MaxResponseBytes = 1024 * 1024;
 
-    /// <summary>Waits before attempt 2 and attempt 3. The 2 s step of the schedule would only precede a fourth attempt.</summary>
+    /// <summary>Waits before attempts 2, 3 and 4 (bounded exponential backoff).</summary>
     public static readonly IReadOnlyList<TimeSpan> RetryDelays =
         [TimeSpan.FromMilliseconds(500), TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(2)];
 
@@ -91,20 +99,36 @@ public sealed class MarginaliaDiscoveryService(
             {
                 _rateLimitedUtc = timeProvider.GetUtcNow();
                 logger.LogWarning("Marginalia returned HTTP {Status} {Attempts} times for \"{Query}\"; discovery continues without it", result.StatusCode, MaxAttempts, query);
-                return new MarginaliaSearchOutcome(query, page, [], false, true, result.StatusCode, RateLimitMessage, attempt);
+                var detail = $"Marginalia rate limited after {attempt} attempts: {DescribeFailure(result.StatusCode, result.Body, result.Error)}";
+                return new MarginaliaSearchOutcome(query, page, [], false, true, result.StatusCode, detail, attempt);
             }
         }
 
         if (!result.IsSuccess || result.Body is null)
         {
-            var error = result.StatusCode is { } status
-                ? $"Marginalia search failed: HTTP {status}."
-                : $"Marginalia search failed: {result.Error ?? result.Outcome.ToString()}.";
+            var error = "Marginalia search failed: " + DescribeFailure(result.StatusCode, result.Body, result.Error ?? result.Outcome.ToString());
             return new MarginaliaSearchOutcome(query, page, [], false, false, result.StatusCode, error, attempts);
         }
 
         _rateLimitedUtc = null;
         return new MarginaliaSearchOutcome(query, page, Parse(result.Body), true, false, result.StatusCode, null, attempts);
+    }
+
+    /// <summary>
+    /// "HTTP 429: QPM Limit Exceeded" — the status code and the start of the response body (whitespace collapsed, at most
+    /// <see cref="MaxErrorBodyChars"/> characters), or the transport error when there was no response.
+    /// </summary>
+    public static string DescribeFailure(int? status, byte[]? body, string? error)
+    {
+        var text = body is { Length: > 0 }
+            ? Regex.Replace(Encoding.UTF8.GetString(body, 0, Math.Min(body.Length, MaxErrorBodyChars * 4)), @"\s+", " ").Trim()
+            : string.Empty;
+        if (text.Length > MaxErrorBodyChars)
+        {
+            text = text[..MaxErrorBodyChars] + "…";
+        }
+        var head = status is { } code ? $"HTTP {code}" : error ?? "no response";
+        return text.Length > 0 ? $"{head}: {text}" : head;
     }
 
     /// <summary>

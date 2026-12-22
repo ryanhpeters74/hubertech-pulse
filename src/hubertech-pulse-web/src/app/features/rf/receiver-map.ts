@@ -13,6 +13,7 @@ import {
   viewChild,
 } from '@angular/core';
 import { project } from './rf-math';
+import { worldPaths } from './world-atlas';
 import { LiveReceiver, ReceiverStatus, STATUS_LABELS, receiverStatus } from './rf.models';
 
 interface Pin {
@@ -50,7 +51,7 @@ export const MAPLIBRE_LOADER = new InjectionToken<() => Promise<MapLibreModule>>
 });
 
 /**
- * Receiver map. With no style URL (the default) it is an offline SVG world graticule: zero external requests. With
+ * Receiver map. With no style URL (the default) it is an offline SVG world map (bundled Natural Earth coastlines and borders plus a graticule): zero external requests. With
  * <c>RfBench:MapStyleUrl</c> set, MapLibre is loaded on demand; any load error or timeout falls back to the SVG.
  * Pins are pointer shortcuts only: every pin is also a card in the list and a row in the table under the map.
  */
@@ -75,6 +76,8 @@ export class ReceiverMap {
 
   protected readonly lats = LATS;
   protected readonly lons = LONS;
+  /** Bundled Natural Earth land and borders (no tile or network request). */
+  protected readonly world = worldPaths();
   protected readonly statusLabels = STATUS_LABELS;
   /** 'svg' until MapLibre has loaded its style; back to 'svg' on any failure. */
   protected readonly engine = signal<'svg' | 'loading' | 'maplibre'>('svg');

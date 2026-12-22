@@ -17,6 +17,7 @@ const discovery = (over: Partial<DiscoveryStatus> = {}): DiscoveryStatus => ({
   usesPublicKey: true, nextQuery: 'cast iron skillet cornbread recipe', nextQueryPage: 1, queryCount: 8,
   sourcesByState: { Candidate: 0, Active: 1, Stale: 0, Quarantined: 0, Retired: 0 },
   autoDiscoveryEnabled: true, autoDiscoverOnStartup: true, discoveryIntervalHours: 6, crawlIntervalHours: 6, linkGraphEnabled: true,
+  lastError: null, wibyFallbackEnabled: true,
   ...over,
 });
 
@@ -24,6 +25,7 @@ const finished: DiscoveryRunResult = {
   query: 'galette', page: 1, searchResults: 5, pagesInspected: 5, recipesAdmitted: 2, sourcesAdded: 1, sourcesPromoted: 1,
   linkCandidates: 0, candidatesProbed: 0, sourcesRefreshed: 0, healed: 0, quarantined: 0, rateLimited: false, cancelled: false,
   error: null, startedUtc: '2026-01-01T00:00:00Z', finishedUtc: '2026-01-01T00:01:00Z',
+  candidatesFound: 5, rejectedByRobots: 0, rejectedNoRecipe: 2, rejectedLowScore: 1, searchError: null, fallback: null, fallbackResults: 0,
 };
 
 const seed = (over: Partial<RecipeSeed> = {}): RecipeSeed => ({
@@ -271,8 +273,39 @@ describe('RecipesPage', () => {
     expect(el.textContent).not.toContain('503');
   });
 
-  it('hides the banner when a private key is rate limited', async () => {
+  it('still reports a rate-limited private key, without the get-a-key advice', async () => {
     const { el } = await render([], discovery({ rateLimited: true, usesPublicKey: false }));
+    const banner = el.querySelector('[data-testid="discovery-banner"]')!;
+    expect(banner.textContent).toContain('Marginalia is rate limiting your API key');
+    expect(banner.textContent).not.toContain('contact@marginalia-search.com');
+  });
+
+  it('shows the exact search error and the Wiby fallback result', async () => {
+    const last = { ...finished, rateLimited: true, recipesAdmitted: 1, fallback: 'Wiby', fallbackResults: 7,
+      searchError: 'Marginalia rate limited after 4 attempts: HTTP 429: QPM Limit Exceeded' };
+    const { el } = await render([], discovery({ rateLimited: true, lastResult: last, lastError: last.searchError }));
+
+    const banner = el.querySelector('[data-testid="discovery-banner"]')!;
+    expect(el.querySelectorAll('.banner')).toHaveLength(1);
+    expect(el.querySelector('[data-testid="discovery-error"]')!.textContent).toBe('Marginalia rate limited after 4 attempts: HTTP 429: QPM Limit Exceeded');
+    expect(banner.textContent).toContain('Wiby (keyless fallback) returned 7 pages.');
+    expect(banner.textContent).toContain('DeepRecipes__Discovery__ApiKey');
+    expect(el.querySelector('[data-testid="discovery-funnel"]')).toBeNull();
+  });
+
+  it('explains a run that admitted no recipes with its candidate funnel', async () => {
+    const empty = { ...finished, query: 'tamales', recipesAdmitted: 0, candidatesFound: 9, pagesInspected: 6, rejectedByRobots: 3, rejectedNoRecipe: 4, rejectedLowScore: 2 };
+    const { el } = await render([], discovery({ lastResult: empty }));
+
+    const banner = el.querySelector('[data-testid="discovery-banner"]')!;
+    expect(banner.querySelector('.banner__title')!.textContent).toContain('The last discovery run added no recipes for “tamales”');
+    expect([...el.querySelectorAll('[data-testid="discovery-funnel"] li')].map((li) => li.textContent!.replace(/\s+/g, ' ').trim())).toEqual([
+      '9 candidates found', '6 pages inspected', '3 blocked by robots.txt', '4 without a recipe', '2 below the anti-SEO bar',
+    ]);
+  });
+
+  it('shows no banner after a clean run that admitted recipes', async () => {
+    const { el } = await render([], discovery({ lastResult: finished }));
     expect(el.querySelector('.banner')).toBeNull();
   });
 
