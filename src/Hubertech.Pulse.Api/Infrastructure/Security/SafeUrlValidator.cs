@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 
@@ -133,6 +134,10 @@ public sealed class SafeUrlValidator
         };
     }
 
+    // SocketsHttpHandler calls this, so its expected failures (blocked, unreachable or timed-out hosts) pass through
+    // framework code before our callers catch them. Visual Studio reports that as "user-unhandled" and freezes the
+    // whole app; DebuggerNonUserCode is there to stop those breaks. It has no effect at run time.
+    [DebuggerNonUserCode]
     private async ValueTask<Stream> ConnectAsync(SocketsHttpConnectionContext context, CancellationToken ct)
     {
         var host = context.DnsEndPoint.Host;
@@ -175,6 +180,7 @@ public sealed class SafeUrlValidator
         throw new HttpRequestException($"Could not connect to '{host}:{port}'.", lastError);
     }
 
+    [DebuggerNonUserCode] // See ConnectAsync.
     private async Task<IPAddress[]> ResolveAsync(string host, CancellationToken ct)
     {
         if (TryParseHostAsIp(host, out var literal))

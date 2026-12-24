@@ -1,5 +1,5 @@
 import { DestroyRef, Injectable, computed, inject, signal } from '@angular/core';
-import { Subscription, switchMap, timer } from 'rxjs';
+import { EMPTY, Subscription, catchError, switchMap, timer } from 'rxjs';
 import { AnnouncerService } from '../../core/announcer.service';
 import { errorMessage } from '../../core/api-errors';
 import { RecipesApiService } from './recipes-api.service';
@@ -83,7 +83,8 @@ export class RecipesStore {
   pollWhileDiscovering(): void {
     if (this.discoveryPoll) return;
     this.discoveryPoll = timer(DISCOVERY_POLL_MS, DISCOVERY_POLL_MS)
-      .pipe(switchMap(() => this.api.discoveryStatus()))
+      // One failed poll is skipped; the next one picks the run up again.
+      .pipe(switchMap(() => this.api.discoveryStatus().pipe(catchError(() => EMPTY))))
       .subscribe({
         next: (status) => {
           this.discovery.set(status);
@@ -100,7 +101,6 @@ export class RecipesStore {
             this.invalidate();
           }
         },
-        error: () => this.stopDiscoveryPolling(),
       });
   }
 
@@ -134,7 +134,7 @@ export class RecipesStore {
   pollWhileCrawling(): void {
     if (this.poll) return;
     this.poll = timer(0, CRAWL_POLL_MS)
-      .pipe(switchMap(() => this.api.crawlStatus()))
+      .pipe(switchMap(() => this.api.crawlStatus().pipe(catchError(() => EMPTY))))
       .subscribe({
         next: (crawls) => {
           this.crawls.set(crawls);
@@ -145,7 +145,6 @@ export class RecipesStore {
           }
           if (crawls.length === 0) this.stopPolling();
         },
-        error: () => this.stopPolling(),
       });
   }
 
