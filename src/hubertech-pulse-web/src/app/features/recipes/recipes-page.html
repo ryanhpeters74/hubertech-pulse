@@ -142,6 +142,7 @@
 
     @if (loadError()) {
       <p class="form-error" role="alert">{{ loadError() }}</p>
+      <button type="button" class="btn" [disabled]="loading()" (click)="store.invalidate()">Try again</button>
     } @else if (result(); as r) {
       @if (r.total === 0) {
         <div class="empty card">

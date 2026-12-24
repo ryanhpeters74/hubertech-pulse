@@ -1,4 +1,4 @@
-import { provideHttpClient, withFetch } from '@angular/common/http';
+import { provideHttpClient, withFetch, withInterceptors } from '@angular/common/http';
 import { ApplicationConfig, provideBrowserGlobalErrorListeners } from '@angular/core';
 import {
   TitleStrategy,
@@ -8,11 +8,12 @@ import {
 } from '@angular/router';
 import { routes } from './app.routes';
 import { PageTitleStrategy } from './core/page-title.strategy';
+import { requestTimeoutInterceptor } from './core/request-timeout.interceptor';
 
 export const appConfig: ApplicationConfig = {
   providers: [
     provideBrowserGlobalErrorListeners(),
-    provideHttpClient(withFetch()),
+    provideHttpClient(withFetch(), withInterceptors([requestTimeoutInterceptor])),
     provideRouter(
       routes,
       withComponentInputBinding(),

@@ -15,6 +15,7 @@
     @if (loadError()) {
       <h2 id="cook-title" tabindex="-1">Recipe unavailable</h2>
       <p class="form-error" role="alert">{{ loadError() }}</p>
+      <button type="button" class="btn" (click)="load()">Try again</button>
     } @else if (recipe(); as r) {
       <h2 id="cook-title" tabindex="-1">{{ r.title }}</h2>
       <p class="cook__meta">

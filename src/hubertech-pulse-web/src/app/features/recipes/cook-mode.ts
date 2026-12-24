@@ -1,5 +1,6 @@
 import { DOCUMENT } from '@angular/common';
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, computed, inject, output, signal, viewChild } from '@angular/core';
+import { Subscription } from 'rxjs';
 import { AnnouncerService } from '../../core/announcer.service';
 import { errorMessage } from '../../core/api-errors';
 import { RecipesApiService } from './recipes-api.service';
@@ -31,6 +32,8 @@ export class CookMode {
   private readonly dialog = viewChild.required<ElementRef<HTMLDialogElement>>('dialog');
   private returnFocusTo: HTMLElement | null = null;
   private wakeLock: WakeLockSentinel | null = null;
+  private recipeId = '';
+  private request: Subscription | null = null;
 
   /** Emitted after the overlay closes (Escape, Close button). */
   readonly closed = output<void>();
@@ -51,6 +54,7 @@ export class CookMode {
     };
     this.document.addEventListener('visibilitychange', onVisibility);
     inject(DestroyRef).onDestroy(() => {
+      this.request?.unsubscribe();
       this.document.removeEventListener('visibilitychange', onVisibility);
       void this.releaseWakeLock();
     });
@@ -58,14 +62,21 @@ export class CookMode {
 
   open(recipeId: string, trigger?: HTMLElement | null): void {
     this.returnFocusTo = trigger ?? null;
-    this.recipe.set(null);
-    this.loadError.set('');
+    this.recipeId = recipeId;
     this.checks.set(this.readChecks(recipeId));
     const dialog = this.dialog().nativeElement;
     if (!dialog.open) dialog.showModal();
+    this.load();
+  }
+
+  /** Loads the open recipe; also the Try again action after a failure. */
+  protected load(): void {
+    this.request?.unsubscribe();
+    this.recipe.set(null);
+    this.loadError.set('');
     this.document.getElementById('cook-close')?.focus();
 
-    this.api.get(recipeId).subscribe({
+    this.request = this.api.get(this.recipeId).subscribe({
       next: (recipe) => {
         this.recipe.set(recipe);
         this.announcer.announce(`Cook mode: ${recipe.title}`);
@@ -80,6 +91,7 @@ export class CookMode {
   }
 
   protected onClose(): void {
+    this.request?.unsubscribe();
     void this.releaseWakeLock();
     this.wakeLockOn.set(false);
     const target = this.returnFocusTo;

@@ -1,8 +1,9 @@
 import { TestBed } from '@angular/core/testing';
-import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideRouter } from '@angular/router';
 import { AnnouncerService } from '../../core/announcer.service';
+import { REQUEST_TIMEOUT_MS, requestTimeoutInterceptor } from '../../core/request-timeout.interceptor';
 import { CHECKS_KEY_PREFIX } from './cook-mode';
 import { RecipesPage } from './recipes-page';
 import { CrawlStatus, DiscoveryRunResult, DiscoveryStatus, RecipeDetail, RecipePage, RecipeSeed, RecipeStats, RecipeSummary } from './recipes.models';
@@ -69,7 +70,7 @@ describe('RecipesPage', () => {
   beforeEach(() => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     localStorage.clear();
-    TestBed.configureTestingModule({ imports: [RecipesPage], providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()] });
+    TestBed.configureTestingModule({ imports: [RecipesPage], providers: [provideRouter([]), provideHttpClient(withInterceptors([requestTimeoutInterceptor])), provideHttpClientTesting()] });
     http = TestBed.inject(HttpTestingController);
     announced = [];
     vi.spyOn(TestBed.inject(AnnouncerService), 'announce').mockImplementation((text: string) => { announced.push(text); });
@@ -217,6 +218,45 @@ describe('RecipesPage', () => {
     expect(dialog.querySelectorAll<HTMLInputElement>('.cook__check input')[1].checked).toBe(true);
     [...dialog.querySelectorAll('button')].find((b) => b.textContent?.includes('Reset checkmarks'))!.click();
     expect(localStorage.getItem(CHECKS_KEY_PREFIX + 'r1')).toBeNull();
+  });
+
+  it('cook mode stops waiting for a stuck API, leaves the page usable, and Try again recovers', async () => {
+    const { fixture, el } = await render();
+    el.querySelector<HTMLButtonElement>('#cook-r1')!.click();
+    const stuck = http.expectOne('/api/recipes/r1');
+    await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS + 100);
+    await fixture.whenStable();
+
+    const dialog = el.querySelector<HTMLDialogElement>('dialog.cook')!;
+    expect(stuck.cancelled).toBe(true);
+    expect(dialog.querySelector('[role="alert"]')?.textContent).toContain('took too long');
+    expect(el.querySelector('.recipe h3')?.textContent).toContain('Lentil soup');
+
+    [...dialog.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Try again')!.click();
+    http.expectOne('/api/recipes/r1').flush(detail);
+    await fixture.whenStable();
+    expect(dialog.querySelector('#cook-title')?.textContent).toContain('Lentil soup');
+  });
+
+  it('shows recipes when the other recipe APIs fail', async () => {
+    const fixture = TestBed.createComponent(RecipesPage);
+    await fixture.whenStable();
+    for (const path of ['stats', 'seeds', 'discovery-status']) {
+      http.expectOne('/api/recipes/' + path).flush(null, { status: 500, statusText: 'Server Error' });
+    }
+    await vi.advanceTimersByTimeAsync(300);
+    http.expectOne((r) => r.url === '/api/recipes').flush(page([summary]));
+    await fixture.whenStable();
+    expect(fixture.nativeElement.querySelector('.recipe h3')?.textContent).toContain('Lentil soup');
+  });
+
+  it('keeps polling after one failed crawl status request', async () => {
+    const { fixture } = await render([crawl]);
+    await vi.advanceTimersByTimeAsync(0);
+    http.expectOne('/api/recipes/crawl-status').flush(null, { status: 500, statusText: 'Server Error' });
+    await vi.advanceTimersByTimeAsync(1500);
+    http.expectOne('/api/recipes/crawl-status').flush([crawl]);
+    fixture.destroy();
   });
 
   it('opens on recipe cards with the Discover More bar; empty keywords run the automatic rotation', async () => {
